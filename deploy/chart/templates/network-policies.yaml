@@ -1,0 +1,32 @@
+# The public ports check access themselves and are reachable from anywhere, including the
+# Gateway. Everything else is closed.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: rootenv
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/part-of: rootenv
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - port: http
+---
+# This port has no authentication: whoever reaches it can pass exercises for any attempt.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: relay-grader-output
+spec:
+  podSelector:
+    matchLabels:
+      app: relay-grader
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: relay-exec
+      ports:
+        - port: output

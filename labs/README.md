@@ -1,6 +1,6 @@
 # Labs
 
-Lab definitions for LinuxLab. Everything under `definitions/` is synced into PocketBase on every backend startup via `scripts/labs-sync.py`.
+Lab definitions for rootenv. Everything under `definitions/` is loaded into PocketBase by `scripts/labs-sync.py` after every install and upgrade.
 
 Validate without syncing:
 

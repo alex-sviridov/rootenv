@@ -1,0 +1,35 @@
+{{- $id := dict "root" . "name" "labs-sync" }}
+# Creates the service account and loads the labs. A Job cannot be changed, so every
+# release revision has its own and Helm removes the previous one.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: labs-sync-{{ .Release.Revision }}
+  labels:
+    {{- include "rootenv.labels" $id | nindent 4 }}
+spec:
+  backoffLimit: 5
+  template:
+    metadata:
+      labels:
+        {{- include "rootenv.labels" $id | nindent 8 }}
+    spec:
+      {{- include "rootenv.podSpec" (dict "root" . "user" 65532) | nindent 6 }}
+      automountServiceAccountToken: false
+      restartPolicy: OnFailure
+      containers:
+        - name: labs-sync
+          image: {{ include "rootenv.image" $id }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - name: POCKETBASE_URL
+              value: http://backend:8090/api
+            {{- include "rootenv.credentialEnv" (dict "root" . "env" "POCKETBASE_ADMIN_EMAIL" "key" "admin-email") | nindent 12 }}
+            {{- include "rootenv.credentialEnv" (dict "root" . "env" "POCKETBASE_ADMIN_PASSWORD" "key" "admin-password") | nindent 12 }}
+            {{- include "rootenv.credentialEnv" (dict "root" . "env" "SERVICE_EMAIL" "key" "service-email") | nindent 12 }}
+            {{- include "rootenv.credentialEnv" (dict "root" . "env" "SERVICE_PASSWORD" "key" "service-password") | nindent 12 }}
+          securityContext:
+            {{- include "rootenv.containerSecurity" . | nindent 12 }}
+          resources:
+            requests: {cpu: 10m, memory: 64Mi}
+            limits: {memory: 128Mi}

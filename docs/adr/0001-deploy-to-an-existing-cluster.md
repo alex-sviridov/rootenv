@@ -1,6 +1,6 @@
 # ADR 0001: Deploy to an existing cluster
 
-- **Status:** accepted, partly implemented
+- **Status:** accepted
 - **Date:** 2026-12-29
 
 ## Context
@@ -19,9 +19,9 @@ The repository created its own clusters: Terraform for a Hetzner VM with k3s, k3
 
 - Cluster setup, DNS and TLS are the cluster owner's responsibility.
 - Gateway API has no portable equivalent of Traefik `forwardAuth`, so relay access checks move into the relay ([ADR 0002](0002-two-namespaces-and-shared-relay.md)).
-- Traffic from the Cilium Gateway and to the API server needs `CiliumNetworkPolicy`. The chart must make these policies optional for clusters with another CNI.
+- The chart uses only standard NetworkPolicies, so it does not depend on the CNI. Public ports are open to every source, because a standard policy cannot name the Cilium Gateway; the services behind them check access themselves.
 
 ## Implementation status
 
-- Done: Terraform, k3d and the Traefik install script are removed.
-- To do: Helm chart, Gateway API routes, bootstrap Jobs. Until then the Kustomize manifests still need Traefik.
+- Done: Terraform, k3d, Traefik and Kustomize are removed; the Helm chart with Gateway API routes and the Job that creates the service account and loads labs.
+- To do: local development without a Gateway.

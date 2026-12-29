@@ -3,10 +3,10 @@ name: Labs CI
 on:
   push:
     branches: [master]
-    paths: [ 'labs/**', 'scripts/labs*', 'scripts/test_labs*', '.github/workflows/lab-images.yml' ]
+    paths: [ 'labs/**', 'scripts/**', '.github/workflows/lab-images.yml' ]
   pull_request:
     branches: [master]
-    paths: [ 'labs/**', 'scripts/labs*', 'scripts/test_labs*', '.github/workflows/lab-images.yml' ]
+    paths: [ 'labs/**', 'scripts/**', '.github/workflows/lab-images.yml' ]
     types: [opened, synchronize, reopened]
 
 env:
@@ -77,6 +77,41 @@ jobs:
           cache-dependency-path: labs/tests/requirements.txt
       - run: pip install -r labs/tests/requirements.txt
       - run: make labs-test
+
+  # The image that loads the labs into the backend. It contains the lab definitions.
+  sync-image:
+    name: Build and push labs-sync
+    runs-on: ubuntu-latest
+    needs: lab-tests
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: docker/login-action@v3
+        if: github.event_name == 'push'
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@v3
+      - name: Extract Docker metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ github.repository }}/labs-sync
+          tags: |
+            type=raw,value=latest
+            type=sha,prefix=sha-,format=short
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: scripts/Dockerfile
+          push: ${{ github.event_name == 'push' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=labs-sync
+          cache-to: type=gha,scope=labs-sync,mode=max
 
   docker-push:
     name: Push ${{ matrix.image }}

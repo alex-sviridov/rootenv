@@ -1,0 +1,38 @@
+{{- if .Values.route.enabled }}
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: rootenv
+  labels:
+    app.kubernetes.io/part-of: rootenv
+spec:
+  parentRefs:
+    {{- toYaml .Values.route.parentRefs | nindent 4 }}
+  {{- with .Values.route.hostnames }}
+  hostnames:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    {{- $routes := list
+      (dict "path" "/relay/exec/" "service" "relay-exec" "port" 8080)
+      (dict "path" "/relay/grade/" "service" "relay-grader" "port" 8080)
+      (dict "path" "/api/" "service" "backend" "port" 8090) }}
+    {{- if .Values.route.dashboard }}
+    {{- $routes = append $routes (dict "path" "/_/" "service" "backend" "port" 8090) }}
+    {{- end }}
+    {{- range $routes }}
+    - matches:
+        - path:
+            type: PathPrefix
+            value: {{ .path }}
+      # Terminals and PocketBase subscriptions stay open for hours.
+      timeouts:
+        request: 0s
+      backendRefs:
+        - name: {{ .service }}
+          port: {{ .port }}
+    {{- end }}
+    - backendRefs:
+        - name: frontend
+          port: 8080
+{{- end }}

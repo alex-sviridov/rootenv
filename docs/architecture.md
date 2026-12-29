@@ -60,7 +60,7 @@ graph TD
 
 ## Deployment
 
-Rootenv runs on an existing Kubernetes cluster, see [ADR 0001](adr/0001-deploy-to-an-existing-cluster.md). The manifests do not follow this document yet, see the status in [ADR 0002](adr/0002-two-namespaces-and-shared-relay.md).
+Rootenv runs on an existing Kubernetes cluster, see [ADR 0001](adr/0001-deploy-to-an-existing-cluster.md). It is installed with the Helm chart in [`deploy/chart`](../deploy/chart/README.md). An HTTPRoute sends `/api/` to the backend, `/relay/` to the relay and everything else to the frontend.
 
 - backend keeps its data on a PersistentVolume and runs as one replica.
 - relay-grader keeps state in memory and runs as one replica.

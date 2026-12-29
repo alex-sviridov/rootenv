@@ -3,10 +3,10 @@ name: LabEnv-Operator CI
 on:
   push:
     branches: [master]
-    paths: [ 'services/labenv-operator/**', '.github/workflows/labenv-operator.yml' ]
+    paths: [ 'services/labenv-operator/**', 'deploy/chart/crds/**', 'deploy/chart/files/**', '.github/workflows/labenv-operator.yml' ]
   pull_request:
     branches: [master]
-    paths: [ 'services/labenv-operator/**', '.github/workflows/labenv-operator.yml' ]
+    paths: [ 'services/labenv-operator/**', 'deploy/chart/crds/**', 'deploy/chart/files/**', '.github/workflows/labenv-operator.yml' ]
     types: [opened, synchronize, reopened]
 
 # Cancel superseded runs on the same branch/PR to save minutes

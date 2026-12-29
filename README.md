@@ -59,35 +59,22 @@ relay-grader --[WebSocket]\nassertion\nresults--> Frontend
 
 ## Quickstart
 
-Rootenv installs into a Kubernetes cluster you already have. This repository does not create one.
+Rootenv installs into a Kubernetes cluster you already have.
 
-> **The manifests do not produce a working system right now.** The services already follow [ADR 0002](docs/adr/0002-two-namespaces-and-shared-relay.md), but the deployment does not: it will be replaced by a Helm chart. The steps below describe the old manifests, which need Traefik.
-
-### Cluster requirements
-
-- Traefik with its CRDs: in `kube-system` for the `dev` overlay, in `traefik-system` for `sandbox`
-- a CNI that enforces NetworkPolicy
-- a StorageClass named `local-path`
-- cluster-admin rights for the installation
-
-You also need `kubectl`, `make`, Python 3 with PyYAML and, to build images, Docker and [Skaffold](https://skaffold.dev).
-
-### Install
+See the [chart's README](deploy/chart/README.md) for requirements, installation, upgrades and settings. In short:
 
 ```bash
-# Set KUBE_CONTEXT, and SANDBOX_REPO if you push images
-cp .env.default .env
-vi .env
-
-# Set the PocketBase URL and admin credentials
-cp scripts/.env.example scripts/.env
-vi scripts/.env
-
-PASS=password123
-kubectl create secret generic attempt-controller-secrets -n rootenv-infra --from-literal ATTEMPT_CONTROLLER_BACKEND_USERNAME=attempt-controller@example.local --from-literal ATTEMPT_CONTROLLER_BACKEND_PASSWORD=$PASS --dry-run=client -o yaml > deploy/base/50-attempt-controller-secrets.yaml
+helm upgrade --install rootenv deploy/chart -n rootenv-infra --create-namespace -f deploy/values.yaml
 ```
 
-Deploy with one of these. Each one refuses to run unless the current kubectl context is `KUBE_CONTEXT`.
+### Deploy from source
+
+You need `kubectl`, `helm`, `make`, Docker and [Skaffold](https://skaffold.dev).
+
+```bash
+cp .env.default .env      # set KUBE_CONTEXT, and SANDBOX_REPO if you push images
+vi deploy/values.yaml     # settings of your cluster, see the chart's README
+```
 
 | Command | What it does |
 |---|---|
@@ -95,18 +82,14 @@ Deploy with one of these. Each one refuses to run unless the current kubectl con
 | `make dev-polling` | same, and redeploys on every change |
 | `make sandbox` | builds images, pushes them to `SANDBOX_REPO` and deploys; run `docker login` first |
 
-Then create the users and load the labs:
-
-```bash
-make bootstrap
-```
+Each one refuses to run unless the current kubectl context is `KUBE_CONTEXT`.
 
 ## Repository layout
 
 ```
 .
 ├── services/        # platform services 
-├── deploy/          # Kubernetes manifests and deployment configs
+├── deploy/chart/    # Helm chart
 ├── labs/            # lab definitions (YAML) and lab base images
 │   ├── definitions/ # YAML lab definitions to be loaded into the backend
 │   └── images/      # Dockerfiles for lab base images

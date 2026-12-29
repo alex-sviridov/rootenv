@@ -1,0 +1,29 @@
+name: Chart CI
+
+on:
+  push:
+    branches: [master]
+    paths: [ 'deploy/chart/**', '.github/workflows/chart.yml' ]
+  pull_request:
+    branches: [master]
+    paths: [ 'deploy/chart/**', '.github/workflows/chart.yml' ]
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Lint & Render
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: azure/setup-helm@v4
+      - run: helm lint --strict deploy/chart
+      - name: Render with a Gateway and an existing Secret
+        run: |
+          helm template rootenv deploy/chart -n rootenv-infra \
+            --set route.enabled=true \
+            --set 'route.parentRefs[0].name=public' \
+            --set 'route.hostnames[0]=rootenv.example.com' \
+            --set credentials.existingSecret=rootenv-credentials > /dev/null

@@ -9,8 +9,8 @@ api/<version>/*_types.go       CRD schemas (+kubebuilder markers)
 api/<version>/zz_generated.*   Auto-generated (DO NOT EDIT)
 internal/controller/*          Reconciliation logic
 internal/webhook/*             Validation/defaulting (if present)
-config/crd/bases/*             Generated CRDs (DO NOT EDIT)
-config/rbac/role.yaml          Generated RBAC (DO NOT EDIT)
+../../deploy/chart/crds/*      Generated CRDs (DO NOT EDIT)
+../../deploy/chart/files/*     Generated RBAC (DO NOT EDIT)
 config/samples/*               Example CRs (edit these)
 Makefile                       Build/test/deploy commands
 PROJECT                        Kubebuilder metadata Auto-generated (DO NOT EDIT)
@@ -37,9 +37,8 @@ Multi-group layout organizes APIs by group name (e.g., `batch`, `apps`). Check t
 ## Critical Rules
 
 ### Never Edit These (Auto-Generated)
-- `config/crd/bases/*.yaml` - from `make manifests`
-- `config/rbac/role.yaml` - from `make manifests`
-- `config/webhook/manifests.yaml` - from `make manifests`
+- `deploy/chart/crds/*.yaml` - from `make manifests`
+- `deploy/chart/files/labenv-operator/role.yaml` - from `make manifests`
 - `**/zz_generated.*.go` - from `make generate`
 - `PROJECT` - from `kubebuilder [OPTIONS]`
 
@@ -51,10 +50,6 @@ Do not move files around. The CLI expects files in specific locations.
 
 ### Always Use CLI Commands
 Always use `kubebuilder create api` and `kubebuilder create webhook` to scaffold. Do NOT create files manually.
-
-### E2E Tests Require an Isolated Kind Cluster
-The e2e tests are designed to validate the solution in an isolated environment (similar to GitHub Actions CI).
-Ensure you run them against a dedicated [Kind](https://kind.sigs.k8s.io/) cluster (not your “real” dev/prod cluster).
 
 ## After Making Changes
 
@@ -162,7 +157,7 @@ make docker-build docker-push IMG=$IMG  # Or: kind load docker-image $IMG --name
 make deploy IMG=$IMG
 
 # 3. Test
-kubectl apply -k config/samples/
+kubectl apply -f config/samples/
 
 # 4. Debug
 kubectl logs -n <project>-system deployment/<project>-controller-manager -c manager -f

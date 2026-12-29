@@ -1,0 +1,89 @@
+{{- $id := dict "root" . "name" "relay-exec" }}
+{{- $rules := list (dict "apiGroups" (list "") "resources" (list "pods/exec") "verbs" (list "create")) }}
+{{- include "rootenv.labsRole" (merge (dict "rules" $rules) $id) }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: relay-exec
+  labels:
+    {{- include "rootenv.labels" $id | nindent 4 }}
+spec:
+  replicas: {{ .Values.relay.replicas }}
+  strategy:
+    rollingUpdate:
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: relay-exec
+  template:
+    metadata:
+      labels:
+        {{- include "rootenv.labels" $id | nindent 8 }}
+    spec:
+      {{- include "rootenv.podSpec" (dict "root" . "user" 65532) | nindent 6 }}
+      serviceAccountName: relay-exec
+      # On update, an old pod exits when its last terminal closes.
+      terminationGracePeriodSeconds: {{ add .Values.relay.drainSeconds 30 }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: relay-exec
+      containers:
+        - name: relay-exec
+          image: {{ include "rootenv.image" $id }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - name: RELAY_POCKETBASE_URL
+              value: http://backend:8090
+            - name: RELAY_LABS_NAMESPACE
+              value: {{ .Values.labs.namespace }}
+            - name: RELAY_GRADER_ADDR
+              value: relay-grader:8081
+            - name: RELAY_DRAIN_TIMEOUT
+              value: {{ .Values.relay.drainSeconds }}s
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          lifecycle:
+            preStop:
+              # Gives the Gateway time to stop sending new connections here.
+              sleep:
+                seconds: 5
+          securityContext:
+            {{- include "rootenv.containerSecurity" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.relay.resources | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: relay-exec
+  labels:
+    {{- include "rootenv.labels" $id | nindent 4 }}
+spec:
+  selector:
+    app: relay-exec
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: relay-exec
+  labels:
+    {{- include "rootenv.labels" $id | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: relay-exec

@@ -9,7 +9,7 @@ Web interface for interactive Linux learning — browse labs, provision a termin
 - **Attempt controller** (`/services/attempt-controller`) — creates a `LabEnvironment` per attempt, copies its status back
 - **Operator** (`/services/labenv-operator`) — creates the pods, Service and NetworkPolicy of a `LabEnvironment`
 - **Labs** (`/labs`) — YAML definitions synced into PocketBase on startup; see [labs.md](labs.md)
-- **Deployment** (`/deploy`) — Kubernetes manifests for an existing cluster; decisions in `docs/adr/`
+- **Deployment** (`/deploy/chart`) — Helm chart for an existing cluster; decisions in `docs/adr/`
 
 ## Labs Format
 - Subdirectories = groups; YAML filename (no extension) = slug. E.g. `labs/rhcsa/rhcsa-lab1.yaml` → slug `rhcsa-lab1`, group `rhcsa`

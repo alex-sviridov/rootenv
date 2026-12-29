@@ -1,82 +1,17 @@
 #!/usr/bin/env python3
 import argparse
-import json
 import os
 import re
-import ssl
-import urllib.request
-import urllib.error
 from pathlib import Path
 
 import yaml
 
+from pocketbase import api, authenticate, check_available, load_env
 from labs_sync_exercises import extract_exercises, validate_exercise_assets, rewrite_content_with_placeholders
 
 _SLUG_RE = re.compile(r'^[A-Za-z0-9]+$')
 
-THIS_DIR = Path(__file__).parent
-ENV_FILE = THIS_DIR / ".env"
-
 LABS_DIR: Path  # set in main() from args.path
-
-
-def load_env():
-    if ENV_FILE.exists():
-        for line in ENV_FILE.read_text().splitlines():
-            line = line.strip()
-            if line and not line.startswith("#") and "=" in line:
-                k, v = line.split("=", 1)
-                os.environ.setdefault(k.strip(), v.strip())
-
-def api(token, method, path, body=None):
-    url = os.environ["POCKETBASE_URL"].rstrip("/") + path.removeprefix("/api")
-    data = json.dumps(body).encode() if body is not None else None
-    req = urllib.request.Request(url, data=data, method=method)
-    req.add_header("Content-Type", "application/json")
-    req.add_header("User-Agent", "labs-sync/1.0")
-    if token:
-        req.add_header("Authorization", token)
-    ssl_ctx = ssl._create_unverified_context() if os.environ.get("SSL_NO_VERIFY", "").lower() == "true" else None
-    try:
-        with urllib.request.urlopen(req, context=ssl_ctx) as r:
-            body = r.read()
-            return r.status, json.loads(body) if body else {}
-    except urllib.error.HTTPError as e:
-        body = e.read()
-        return e.code, json.loads(body) if body else {}
-    except urllib.error.URLError as e:
-        raise SystemExit(f"Error: could not reach PocketBase at {url}: {e.reason}")
-    except OSError as e:
-        raise SystemExit(f"Error: could not reach PocketBase at {url}: {e}")
-
-
-def check_available():
-    pb_url = os.environ["POCKETBASE_URL"].rstrip("/")
-    req = urllib.request.Request(pb_url, method="HEAD", headers={"User-Agent": "labs-sync/1.0"})
-    ssl_ctx = ssl._create_unverified_context() if os.environ.get("SSL_NO_VERIFY", "").lower() == "true" else None
-    try:
-        urllib.request.urlopen(req, timeout=5, context=ssl_ctx)
-    except urllib.error.HTTPError:
-        pass  # any HTTP response means PocketBase is up
-    except urllib.error.URLError as e:
-        reason = e.reason
-        if hasattr(reason, "errno") and reason.errno == 111:
-            raise SystemExit(f"Error: PocketBase is not running at {pb_url} (connection refused)")
-        raise SystemExit(f"Error: could not reach PocketBase at {pb_url}: {e.reason}")
-    except OSError as e:
-        raise SystemExit(f"Error: could not reach PocketBase at {pb_url}: {e}")
-
-
-def authenticate():
-    pb_url = os.environ["POCKETBASE_URL"].rstrip("/")
-    _, data = api(None, "POST", "/api/collections/_superusers/auth-with-password", {
-        "identity": os.environ["POCKETBASE_ADMIN_EMAIL"],
-        "password": os.environ["POCKETBASE_ADMIN_PASSWORD"],
-    })
-    token = data.get("token")
-    if not token:
-        raise SystemExit(f"Auth failed at {pb_url}/collections/_superusers/auth-with-password: {data}")
-    return token
 
 
 def folder_id(folder_path: Path) -> str:
@@ -191,16 +126,13 @@ def validate_lab(path: Path) -> bool:
 
 def upsert_record(token, collection, record_id, record):
     status, resp = api(token, "PATCH", f"/api/collections/{collection}/records/{record_id}", record)
+    action = "updated"
     if status == 404:
         status, resp = api(token, "POST", f"/api/collections/{collection}/records", {"id": record_id, **record})
-        if status in (200, 201):
-            print(f"  created  {record_id}")
-        else:
-            print(f"  error    {record_id}: {resp}")
-    elif status == 200:
-        print(f"  updated  {record_id}")
-    else:
-        print(f"  error    {record_id}: status {status}")
+        action = "created"
+    if status not in (200, 201):
+        raise SystemExit(f"Error: could not save {record_id}: status {status}: {resp}")
+    print(f"  {action}  {record_id}")
 
 
 def upsert_folder(token, path: Path):

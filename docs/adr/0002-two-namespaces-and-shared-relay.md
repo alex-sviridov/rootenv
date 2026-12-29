@@ -1,6 +1,6 @@
 # ADR 0002: Two namespaces and a shared relay
 
-- **Status:** accepted, partly implemented
+- **Status:** accepted, implemented
 - **Date:** 2026-12-29
 
 ## Context
@@ -46,11 +46,6 @@ This may be needed if the platform opens to untrusted users. To keep the change 
 - access checks stay inside the relay;
 - pod names stay predictable, so that a Role can list them in `resourceNames`.
 
-## Implementation status
+## Verified
 
-- Done: the shared relay with its own access checks, the namespaced CRD, the operator and `attempt-controller`. `relay-authenticator` is removed.
-- To do: the deployment. Until then the manifests in `deploy/` do not produce a working system: the shared relay, the `rootenv-labs` namespace and the new Roles are missing.
-
-## To verify
-
-- Cilium Gateway keeps open WebSockets alive while a relay pod is terminating.
+Cilium Gateway keeps open WebSockets alive while a relay pod is terminating, and sends new ones to the new pod.

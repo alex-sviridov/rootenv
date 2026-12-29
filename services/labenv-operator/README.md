@@ -8,7 +8,7 @@ Turns a `LabEnvironment` into a running lab. For each one it creates, in the sam
 
 All of them are owned by the `LabEnvironment` and disappear with it. The operator deletes the `LabEnvironment` when its TTL runs out.
 
-The operator works in one namespace and has no cluster-wide permissions. Its Role is generated into `config/rbac/role.yaml`.
+The operator works in one namespace and has no cluster-wide permissions. `make manifests` generates its Role and the CRD into the Helm chart, [`deploy/chart`](../../deploy/chart).
 
 ## Status
 
