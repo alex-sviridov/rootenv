@@ -1,9 +1,16 @@
 apiVersion: lab.rootenv.io/v1alpha1
 kind: LabEnvironment
 metadata:
-  labels:
-    app.kubernetes.io/name: labenv-operator
-    app.kubernetes.io/managed-by: kustomize
-  name: labenvironment-sample
+  name: sample1
+  namespace: rootenv-labs
 spec:
-  # TODO(user): Add fields here
+  ownerId: sample-owner
+  labId: sample-lab
+  ttl: 30
+  assets:
+    - name: server-0
+      image: ubuntu
+      protocols: [exec]
+    - name: server-1
+      image: ubuntu
+      protocols: [exec]

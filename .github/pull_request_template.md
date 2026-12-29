@@ -17,7 +17,6 @@
 - [ ] backend
 - [ ] labenv-operator
 - [ ] attempt-controller
-- [ ] relay-authenticator
 - [ ] relay
 - [ ] deploy / infra 
 - [ ] other: 

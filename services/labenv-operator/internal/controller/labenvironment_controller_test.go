@@ -20,175 +20,267 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
-	"k8s.io/apimachinery/pkg/api/errors"
+	rbacv1 "k8s.io/api/rbac/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/kubernetes/scheme"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+	"sigs.k8s.io/controller-runtime/pkg/envtest"
+	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
+	"sigs.k8s.io/yaml"
 
 	labv1alpha1 "github.com/alex-sviridov/rootenv/services/labenv-operator/api/v1alpha1"
 )
 
-var _ = Describe("LabEnvironment Controller", func() {
-	Context("When reconciling a resource", func() {
-		const resourceName = "test-resource"
+const labsNamespace = "rootenv-labs"
 
-		ctx := context.Background()
+// startOperator runs the operator as a user whose only permissions are the generated Role,
+// bound in the labs namespace.
+func startOperator() client.Client {
+	GinkgoHelper()
+	Expect(k8sClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: labsNamespace}})).To(Succeed())
 
-		typeNamespacedName := types.NamespacedName{
-			Name:      resourceName,
-			Namespace: "default", // TODO(user):Modify as needed
-		}
-		labenvironment := &labv1alpha1.LabEnvironment{}
+	data, err := os.ReadFile(filepath.Join("..", "..", "config", "rbac", "role.yaml"))
+	Expect(err).NotTo(HaveOccurred())
+	var role rbacv1.Role
+	Expect(yaml.UnmarshalStrict(data, &role)).To(Succeed())
+	Expect(role.Kind).To(Equal("Role"))
+	Expect(k8sClient.Create(ctx, &role)).To(Succeed())
+	Expect(k8sClient.Create(ctx, &rbacv1.RoleBinding{
+		ObjectMeta: metav1.ObjectMeta{Name: "operator", Namespace: labsNamespace},
+		Subjects:   []rbacv1.Subject{{Kind: "User", Name: "operator", APIGroup: rbacv1.GroupName}},
+		RoleRef:    rbacv1.RoleRef{Kind: "Role", Name: role.Name, APIGroup: rbacv1.GroupName},
+	})).To(Succeed())
 
-		BeforeEach(func() {
-			Expect(os.Setenv("RELAY_EXEC_IMAGE", "relay-primitive:test")).To(Succeed())
-			DeferCleanup(func() { Expect(os.Unsetenv("RELAY_EXEC_IMAGE")).To(Succeed()) })
-
-			Expect(os.Setenv("RELAY_GRADER_IMAGE", "relay-grader:test")).To(Succeed())
-			DeferCleanup(func() { Expect(os.Unsetenv("RELAY_GRADER_IMAGE")).To(Succeed()) })
-
-			labImagesDir, err := os.MkdirTemp("", "lab-images")
-			Expect(err).NotTo(HaveOccurred())
-			Expect(os.WriteFile(filepath.Join(labImagesDir, "busybox"), []byte("busybox:test"), 0644)).To(Succeed())
-			Expect(os.Setenv("LAB_IMAGES_DIR", labImagesDir)).To(Succeed())
-			DeferCleanup(func() {
-				Expect(os.Unsetenv("LAB_IMAGES_DIR")).To(Succeed())
-				Expect(os.RemoveAll(labImagesDir)).To(Succeed())
-			})
-
-			By("creating the custom resource for the Kind LabEnvironment")
-			err = k8sClient.Get(ctx, typeNamespacedName, labenvironment)
-			if err != nil && errors.IsNotFound(err) {
-				resource := &labv1alpha1.LabEnvironment{
-					ObjectMeta: metav1.ObjectMeta{
-						Name:      resourceName,
-						Namespace: "default",
-					},
-					Spec: labv1alpha1.LabEnvironmentSpec{
-						OwnerId: "test-owner",
-						LabId:   "test-lab",
-						Assets: []labv1alpha1.Asset{
-							{
-								Name:  "main",
-								Image: "busybox",
-							},
-						},
-					},
-				}
-				Expect(k8sClient.Create(ctx, resource)).To(Succeed())
-			}
-		})
-
-		AfterEach(func() {
-			// TODO(user): Cleanup logic after each test, like removing the resource instance.
-			resource := &labv1alpha1.LabEnvironment{}
-			err := k8sClient.Get(ctx, typeNamespacedName, resource)
-			Expect(err).NotTo(HaveOccurred())
-
-			By("Cleanup the specific resource instance LabEnvironment")
-			Expect(k8sClient.Delete(ctx, resource)).To(Succeed())
-		})
-		It("should successfully reconcile the resource", func() {
-			By("Reconciling the created resource")
-			controllerReconciler := &LabEnvironmentReconciler{
-				Client: k8sClient,
-				Scheme: k8sClient.Scheme(),
-			}
-
-			_, err := controllerReconciler.Reconcile(ctx, reconcile.Request{
-				NamespacedName: typeNamespacedName,
-			})
-			Expect(err).NotTo(HaveOccurred())
-			// TODO(user): Add more specific assertions depending on your controller's reconciliation logic.
-			// Example: If you expect a certain status condition after reconciliation, verify it here.
-		})
+	user, err := testEnv.AddUser(envtest.User{Name: "operator"}, nil)
+	Expect(err).NotTo(HaveOccurred())
+	mgr, err := ctrl.NewManager(user.Config(), ctrl.Options{
+		Scheme:  scheme.Scheme,
+		Cache:   cache.Options{DefaultNamespaces: map[string]cache.Config{labsNamespace: {}}},
+		Metrics: metricsserver.Options{BindAddress: "0"},
 	})
-})
+	Expect(err).NotTo(HaveOccurred())
+	Expect((&LabEnvironmentReconciler{
+		Client:        mgr.GetClient(),
+		Scheme:        mgr.GetScheme(),
+		ClusterDomain: "cluster.test",
+		MaxLabCPU:     resource.MustParse("2"),
+		MaxLabMemory:  resource.MustParse("4Gi"),
+	}).SetupWithManager(mgr)).To(Succeed())
+	go func() {
+		defer GinkgoRecover()
+		Expect(mgr.Start(ctx)).To(Succeed())
+	}()
 
-var _ = Describe("ensureNetworkPolicy (denyall)", func() {
-	ctx := context.Background()
+	operatorClient, err := client.New(user.Config(), client.Options{Scheme: scheme.Scheme})
+	Expect(err).NotTo(HaveOccurred())
+	return operatorClient
+}
 
-	It("creates denyall policy with correct shape", func() {
-		nsName := "rootenv-lab-denyall-shape"
-		ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: nsName}}
-		Expect(k8sClient.Create(ctx, ns)).To(Succeed())
-		DeferCleanup(func() { _ = k8sClient.Delete(ctx, ns) })
+func newEnv(name string, assets ...labv1alpha1.Asset) *labv1alpha1.LabEnvironment {
+	return &labv1alpha1.LabEnvironment{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: labsNamespace},
+		Spec:       labv1alpha1.LabEnvironmentSpec{OwnerId: "owner", LabId: "lab", Assets: assets},
+	}
+}
 
-		r := &LabEnvironmentReconciler{Client: k8sClient, Scheme: k8sClient.Scheme()}
-		Expect(r.ensureNetworkPolicy(ctx, nsName)).To(Succeed())
+func asset(name string) labv1alpha1.Asset {
+	return labv1alpha1.Asset{Name: name, Image: "ubuntu"}
+}
 
-		var np networkingv1.NetworkPolicy
-		Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: nsName, Name: "networkpolicy-denyall"}, &np)).To(Succeed())
+func key(name string) client.ObjectKey {
+	return client.ObjectKey{Namespace: labsNamespace, Name: name}
+}
 
-		By("pod selector is empty (applies to all pods)")
-		Expect(np.Spec.PodSelector).To(Equal(metav1.LabelSelector{}))
+var _ = Describe("LabEnvironment operator", Ordered, func() {
+	var operatorClient client.Client
 
-		By("both policy types set")
-		Expect(np.Spec.PolicyTypes).To(ConsistOf(
-			networkingv1.PolicyTypeIngress,
-			networkingv1.PolicyTypeEgress,
-		))
+	BeforeAll(func() { operatorClient = startOperator() })
 
-		By("ingress allows same-namespace traffic")
-		var foundSameNS bool
-		for _, rule := range np.Spec.Ingress {
-			for _, peer := range rule.From {
-				if peer.NamespaceSelector != nil &&
-					peer.NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"] == nsName {
-					foundSameNS = true
-				}
-			}
-		}
-		Expect(foundSameNS).To(BeTrue(), "expected ingress rule allowing same-namespace traffic")
-
-		By("ingress allows kube-system on port 8080")
-		var foundTraefik bool
-		for _, rule := range np.Spec.Ingress {
-			for _, peer := range rule.From {
-				if peer.NamespaceSelector != nil &&
-					peer.NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"] == "kube-system" {
-					Expect(rule.Ports).To(HaveLen(1))
-					Expect(rule.Ports[0].Port.IntValue()).To(Equal(8080))
-					foundTraefik = true
-				}
-			}
-		}
-		Expect(foundTraefik).To(BeTrue(), "expected ingress rule allowing kube-system on port 8080")
-
-		By("egress allows DNS to kube-dns on port 53")
-		var foundDNS bool
-		for _, rule := range np.Spec.Egress {
-			for _, peer := range rule.To {
-				if peer.NamespaceSelector != nil &&
-					peer.NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"] == "kube-system" {
-					foundDNS = true
-					ports := rule.Ports
-					Expect(ports).To(ContainElement(
-						networkingv1.NetworkPolicyPort{
-							Protocol: protocolPtr(corev1.ProtocolUDP),
-							Port:     portPtr(53),
-						},
-					))
-				}
-			}
-		}
-		Expect(foundDNS).To(BeTrue(), "expected egress rule allowing DNS to kube-dns")
+	BeforeEach(func() {
+		SetDefaultEventuallyTimeout(10 * time.Second)
 	})
 
-	It("is idempotent", func() {
-		nsName := "rootenv-lab-denyall-idempotent"
-		ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: nsName}}
-		Expect(k8sClient.Create(ctx, ns)).To(Succeed())
-		DeferCleanup(func() { _ = k8sClient.Delete(ctx, ns) })
+	getEnv := func(g Gomega, name string) *labv1alpha1.LabEnvironment {
+		var env labv1alpha1.LabEnvironment
+		g.Expect(k8sClient.Get(ctx, key(name), &env)).To(Succeed())
+		return &env
+	}
+	getPod := func(name string) *corev1.Pod {
+		GinkgoHelper()
+		var pod corev1.Pod
+		Eventually(func() error { return k8sClient.Get(ctx, key(name), &pod) }).Should(Succeed())
+		return &pod
+	}
+	readyMessage := func(env *labv1alpha1.LabEnvironment) string {
+		condition := meta.FindStatusCondition(env.Status.Conditions, "Ready")
+		if condition == nil {
+			return ""
+		}
+		return condition.Message
+	}
+	markReady := func(name string) {
+		GinkgoHelper()
+		pod := getPod(name)
+		pod.Status.Phase = corev1.PodRunning
+		pod.Status.Conditions = []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}}
+		Expect(k8sClient.Status().Update(ctx, pod)).To(Succeed())
+	}
 
-		r := &LabEnvironmentReconciler{Client: k8sClient, Scheme: k8sClient.Scheme()}
-		Expect(r.ensureNetworkPolicy(ctx, nsName)).To(Succeed())
-		Expect(r.ensureNetworkPolicy(ctx, nsName)).To(Succeed())
+	It("creates isolated pods that reach each other by short names", func() {
+		env := newEnv("shape1", asset("bastion"), asset("app-1"))
+		Expect(k8sClient.Create(ctx, env)).To(Succeed())
+
+		pod := getPod("a-shape1-bastion")
+		getPod("a-shape1-app-1")
+		Expect(pod.Spec.Hostname).To(Equal("bastion"))
+		Expect(pod.Spec.Subdomain).To(Equal("a-shape1"))
+		Expect(pod.Spec.DNSConfig.Searches).To(ConsistOf("a-shape1.rootenv-labs.svc.cluster.test"))
+		Expect(*pod.Spec.AutomountServiceAccountToken).To(BeFalse())
+		Expect(*pod.Spec.HostUsers).To(BeFalse())
+		Expect(*pod.Spec.EnableServiceLinks).To(BeFalse())
+
+		var svc corev1.Service
+		Expect(k8sClient.Get(ctx, key("a-shape1"), &svc)).To(Succeed())
+		Expect(svc.Spec.ClusterIP).To(Equal(corev1.ClusterIPNone))
+		Expect(svc.Spec.Selector).To(Equal(map[string]string{attemptLabel: "shape1"}))
+
+		var policy networkingv1.NetworkPolicy
+		Expect(k8sClient.Get(ctx, key("a-shape1"), &policy)).To(Succeed())
+		own := metav1.LabelSelector{MatchLabels: map[string]string{attemptLabel: "shape1"}}
+		Expect(policy.Spec).To(Equal(networkingv1.NetworkPolicySpec{
+			PodSelector: own,
+			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress, networkingv1.PolicyTypeEgress},
+			Ingress:     []networkingv1.NetworkPolicyIngressRule{{From: []networkingv1.NetworkPolicyPeer{{PodSelector: &own}}}},
+			Egress:      []networkingv1.NetworkPolicyEgressRule{{To: []networkingv1.NetworkPolicyPeer{{PodSelector: &own}}}},
+		}))
+
+		By("owning everything it creates, so that deletion cleans up")
+		for _, obj := range []client.Object{pod, &svc, &policy} {
+			Expect(metav1.IsControlledBy(obj, env)).To(BeTrue(), obj.GetName())
+			Expect(obj.GetLabels()).To(HaveKeyWithValue(attemptLabel, "shape1"))
+		}
+	})
+
+	It("keeps attempts of the same lab apart", func() {
+		Expect(k8sClient.Create(ctx, newEnv("same1", asset("main")))).To(Succeed())
+		Expect(k8sClient.Create(ctx, newEnv("same2", asset("main")))).To(Succeed())
+		Expect(getPod("a-same1-main").Labels).To(HaveKeyWithValue(attemptLabel, "same1"))
+		Expect(getPod("a-same2-main").Labels).To(HaveKeyWithValue(attemptLabel, "same2"))
+	})
+
+	It("reports readiness and keeps exercises passed in the grader", func() {
+		Expect(k8sClient.Create(ctx, newEnv("status1", asset("one"), asset("two")))).To(Succeed())
+		Eventually(func(g Gomega) {
+			env := getEnv(g, "status1")
+			g.Expect(env.Status.Phase).To(Equal(phasePending))
+			g.Expect(env.Status.ExpiresAt.Time).To(Equal(env.CreationTimestamp.Add(time.Hour)))
+		}).Should(Succeed())
+
+		By("writing passedExercises the way relay-grader does")
+		patch := client.RawPatch("application/merge-patch+json", []byte(`{"status":{"passedExercises":["1.1"]}}`))
+		Expect(k8sClient.Status().Patch(ctx, newEnv("status1"), patch)).To(Succeed())
+
+		markReady("a-status1-one")
+		Eventually(func(g Gomega) {
+			env := getEnv(g, "status1")
+			g.Expect(env.Status.Phase).To(Equal(phaseDegraded))
+			g.Expect(env.Status.Ready).To(Equal("1/2"))
+			g.Expect(readyMessage(env)).To(Equal("waiting for: two"))
+		}).Should(Succeed())
+
+		markReady("a-status1-two")
+		Eventually(func(g Gomega) {
+			env := getEnv(g, "status1")
+			g.Expect(env.Status.Phase).To(Equal(phaseReady))
+			g.Expect(env.Status.PassedExercises).To(Equal([]string{"1.1"}))
+		}).Should(Succeed())
+	})
+
+	DescribeTable("refuses labs with bad resource limits", func(name, cpu, memory, message string) {
+		first, second := asset("one"), asset("two")
+		second.CPU, second.Memory = cpu, memory
+		Expect(k8sClient.Create(ctx, newEnv(name, first, second))).To(Succeed())
+		Eventually(func(g Gomega) {
+			env := getEnv(g, name)
+			g.Expect(env.Status.Phase).To(Equal(phaseFailed))
+			g.Expect(readyMessage(env)).To(ContainSubstring(message))
+		}).Should(Succeed())
+		Expect(apierrors.IsNotFound(k8sClient.Get(ctx, key("a-"+name+"-one"), &corev1.Pod{}))).To(BeTrue())
+	},
+		Entry("too much CPU", "limit1", "1950m", "128Mi", "limit for one lab is 2"),
+		Entry("too much memory", "limit2", "100m", "4Gi", "limit for one lab is 4Gi"),
+		Entry("not a quantity", "limit3", "lots", "128Mi", `asset two: invalid cpu limit "lots"`),
+		Entry("negative", "limit4", "-1", "128Mi", `asset two: invalid cpu limit "-1"`),
+	)
+
+	It("waits for capacity when the namespace quota is used up", func() {
+		quota := &corev1.ResourceQuota{
+			ObjectMeta: metav1.ObjectMeta{Name: "labs", Namespace: labsNamespace},
+			Spec:       corev1.ResourceQuotaSpec{Hard: corev1.ResourceList{corev1.ResourcePods: resource.MustParse("1")}},
+		}
+		Expect(k8sClient.Create(ctx, quota)).To(Succeed())
+		// There is no quota controller in envtest, so the status is filled in here.
+		quota.Status = corev1.ResourceQuotaStatus{
+			Hard: quota.Spec.Hard,
+			Used: corev1.ResourceList{corev1.ResourcePods: resource.MustParse("1")},
+		}
+		Expect(k8sClient.Status().Update(ctx, quota)).To(Succeed())
+
+		Expect(k8sClient.Create(ctx, newEnv("full1", asset("main")))).To(Succeed())
+		Eventually(func(g Gomega) {
+			env := getEnv(g, "full1")
+			g.Expect(env.Status.Phase).To(Equal(phasePending))
+			g.Expect(readyMessage(env)).To(Equal("waiting for: main " + reasonNoCapacity))
+		}).Should(Succeed())
+
+		By("creating the pod by itself once there is room")
+		Expect(k8sClient.Delete(ctx, quota)).To(Succeed())
+		Eventually(func() error { return k8sClient.Get(ctx, key("a-full1-main"), &corev1.Pod{}) }).
+			WithTimeout(2 * capacityRetry).Should(Succeed())
+	})
+
+	It("deletes expired environments", func() {
+		Expect(k8sClient.Create(ctx, newEnv("expired1", asset("main")))).To(Succeed())
+		// The operator's first status update would overwrite the date set below.
+		Eventually(func(g Gomega) {
+			g.Expect(getEnv(g, "expired1").Status.ExpiresAt).NotTo(BeNil())
+		}).Should(Succeed())
+		patch := client.RawPatch("application/merge-patch+json", []byte(`{"status":{"expiresAt":"2020-01-01T00:00:00Z"}}`))
+		Expect(k8sClient.Status().Patch(ctx, newEnv("expired1"), patch)).To(Succeed())
+		Eventually(func() bool {
+			return apierrors.IsNotFound(k8sClient.Get(ctx, key("expired1"), &labv1alpha1.LabEnvironment{}))
+		}).Should(BeTrue())
+	})
+
+	DescribeTable("rejects names that are unsafe in pod names and URLs", func(env *labv1alpha1.LabEnvironment) {
+		Expect(apierrors.IsInvalid(k8sClient.Create(ctx, env))).To(BeTrue())
+	},
+		Entry("hyphen in attempt", newEnv("mine-x", asset("main"))),
+		Entry("dot in attempt", newEnv("mine.x", asset("main"))),
+		Entry("path in asset", newEnv("names1", asset("x/../y"))),
+		Entry("uppercase asset", newEnv("names2", asset("Main"))),
+		Entry("duplicate assets", newEnv("names3", asset("main"), asset("main"))),
+	)
+
+	It("has no access outside the labs namespace", func() {
+		Expect(apierrors.IsForbidden(operatorClient.List(ctx, &corev1.NamespaceList{}))).To(BeTrue())
+		Expect(apierrors.IsForbidden(operatorClient.List(ctx, &corev1.PodList{}))).To(BeTrue())
+		Expect(apierrors.IsForbidden(operatorClient.List(ctx, &corev1.SecretList{}, client.InNamespace(labsNamespace)))).To(BeTrue())
+		pod := &corev1.Pod{
+			ObjectMeta: metav1.ObjectMeta{Name: "x", Namespace: "default"},
+			Spec:       corev1.PodSpec{Containers: []corev1.Container{{Name: "x", Image: "x"}}},
+		}
+		Expect(apierrors.IsForbidden(operatorClient.Create(context.Background(), pod))).To(BeTrue())
 	})
 })

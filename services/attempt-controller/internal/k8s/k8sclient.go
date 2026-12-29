@@ -9,7 +9,7 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 )
 
-// LabEnvironmentGVR identifies the cluster-scoped LabEnvironment custom
+// LabEnvironmentGVR identifies the namespaced LabEnvironment custom
 // resource (shortname "labenv") defined by services/labenv-operator.
 var LabEnvironmentGVR = schema.GroupVersionResource{
 	Group:    "lab.rootenv.io",
@@ -17,10 +17,9 @@ var LabEnvironmentGVR = schema.GroupVersionResource{
 	Resource: "labenvironments",
 }
 
-// newK8sClient returns a dynamic client for accessing LabEnvironment custom
-// resources, using in-cluster config when available and falling back to the
-// local kubeconfig for development.
-func NewClient() (dynamic.Interface, error) {
+// NewClient returns a client for LabEnvironments in the given namespace, using in-cluster
+// config when available and falling back to the local kubeconfig for development.
+func NewClient(namespace string) (dynamic.ResourceInterface, error) {
 	cfg, err := rest.InClusterConfig()
 	if err != nil {
 		loadRules := clientcmd.NewDefaultClientConfigLoadingRules()
@@ -29,5 +28,9 @@ func NewClient() (dynamic.Interface, error) {
 			return nil, fmt.Errorf("k8s config: %w", err)
 		}
 	}
-	return dynamic.NewForConfig(cfg)
+	dyn, err := dynamic.NewForConfig(cfg)
+	if err != nil {
+		return nil, err
+	}
+	return dyn.Resource(LabEnvironmentGVR).Namespace(namespace), nil
 }

@@ -64,6 +64,7 @@ spec:
         - /manager
         args:
           - --leader-elect
+          - --labs-namespace=rootenv-labs
           - --health-probe-bind-address=:8081
         image: labenv-operator:latest
         name: manager
@@ -98,17 +99,6 @@ spec:
           requests:
             cpu: 10m
             memory: 64Mi
-        env:
-          - name: RELAY_EXEC_IMAGE
-            valueFrom:
-              configMapKeyRef:
-                name: relay-images
-                key: exec
-          - name: RELAY_GRADER_IMAGE
-            valueFrom:
-              configMapKeyRef:
-                name: relay-images
-                key: grader
         volumeMounts:
           - name: lab-images
             mountPath: /etc/lab-images

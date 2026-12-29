@@ -3,6 +3,7 @@ package config
 import "testing"
 
 func TestLoadConfig(t *testing.T) {
+	t.Setenv("ATTEMPT_CONTROLLER_LABS_NAMESPACE", "rootenv-labs")
 	t.Setenv("ATTEMPT_CONTROLLER_BACKEND_URL", "http://pb.local")
 	t.Setenv("ATTEMPT_CONTROLLER_BACKEND_USERNAME", "svc_contmgr@contmgr.local")
 	t.Setenv("ATTEMPT_CONTROLLER_BACKEND_PASSWORD", "secret")
@@ -20,12 +21,16 @@ func TestLoadConfig(t *testing.T) {
 	if cfg.PbPassword != "secret" {
 		t.Errorf("pbPassword = %q", cfg.PbPassword)
 	}
+	if cfg.LabsNamespace != "rootenv-labs" {
+		t.Errorf("labsNamespace = %q", cfg.LabsNamespace)
+	}
 	if !cfg.TlsVerify {
 		t.Error("tlsVerify should default to true")
 	}
 }
 
 func TestLoadConfigTLSVerifyDisabled(t *testing.T) {
+	t.Setenv("ATTEMPT_CONTROLLER_LABS_NAMESPACE", "rootenv-labs")
 	t.Setenv("ATTEMPT_CONTROLLER_BACKEND_URL", "http://pb.local")
 	t.Setenv("ATTEMPT_CONTROLLER_BACKEND_USERNAME", "user")
 	t.Setenv("ATTEMPT_CONTROLLER_BACKEND_PASSWORD", "pass")
@@ -41,6 +46,7 @@ func TestLoadConfigTLSVerifyDisabled(t *testing.T) {
 }
 
 func TestLoadConfigMissingURL(t *testing.T) {
+	t.Setenv("ATTEMPT_CONTROLLER_LABS_NAMESPACE", "rootenv-labs")
 	t.Setenv("ATTEMPT_CONTROLLER_BACKEND_URL", "")
 	t.Setenv("ATTEMPT_CONTROLLER_BACKEND_USERNAME", "user")
 	t.Setenv("ATTEMPT_CONTROLLER_BACKEND_PASSWORD", "pass")
@@ -51,6 +57,7 @@ func TestLoadConfigMissingURL(t *testing.T) {
 }
 
 func TestLoadConfigMissingUsername(t *testing.T) {
+	t.Setenv("ATTEMPT_CONTROLLER_LABS_NAMESPACE", "rootenv-labs")
 	t.Setenv("ATTEMPT_CONTROLLER_BACKEND_URL", "http://pb.local")
 	t.Setenv("ATTEMPT_CONTROLLER_BACKEND_USERNAME", "")
 	t.Setenv("ATTEMPT_CONTROLLER_BACKEND_PASSWORD", "pass")
@@ -61,11 +68,23 @@ func TestLoadConfigMissingUsername(t *testing.T) {
 }
 
 func TestLoadConfigMissingPassword(t *testing.T) {
+	t.Setenv("ATTEMPT_CONTROLLER_LABS_NAMESPACE", "rootenv-labs")
 	t.Setenv("ATTEMPT_CONTROLLER_BACKEND_URL", "http://pb.local")
 	t.Setenv("ATTEMPT_CONTROLLER_BACKEND_USERNAME", "user")
 	t.Setenv("ATTEMPT_CONTROLLER_BACKEND_PASSWORD", "")
 
 	if _, err := Load(); err == nil {
 		t.Error("expected error for missing password")
+	}
+}
+
+func TestLoadConfigMissingLabsNamespace(t *testing.T) {
+	t.Setenv("ATTEMPT_CONTROLLER_LABS_NAMESPACE", "")
+	t.Setenv("ATTEMPT_CONTROLLER_BACKEND_URL", "http://pb.local")
+	t.Setenv("ATTEMPT_CONTROLLER_BACKEND_USERNAME", "user")
+	t.Setenv("ATTEMPT_CONTROLLER_BACKEND_PASSWORD", "pass")
+
+	if _, err := Load(); err == nil {
+		t.Error("expected error for missing labs namespace")
 	}
 }

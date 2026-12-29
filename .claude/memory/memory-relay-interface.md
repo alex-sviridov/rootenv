@@ -14,7 +14,7 @@ Full description: `services/relay/README.md`. Contracts other modules depend on:
 - A refused connection fails before the upgrade, so the browser sees only close code 1006. Code 1011 means the session failed.
 - Resize frame: `\x01`, columns, rows (uint16 little-endian).
 
-## labenv-operator (to be implemented together with the namespaced CRD)
+## labenv-operator
 - Lab pods are named `a-<attempt>-<asset>` in the labs namespace.
 - `LabEnvironment` is namespaced, named after the attempt, and has `status.passedExercises []string`. relay-grader owns this field through a merge patch on the status subresource; the operator must keep it.
 

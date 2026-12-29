@@ -11,7 +11,11 @@ in both directions.
 | `ATTEMPT_CONTROLLER_BACKEND_URL` | yes | PocketBase base URL |
 | `ATTEMPT_CONTROLLER_BACKEND_USERNAME` | yes | Service account email used to authenticate against PocketBase |
 | `ATTEMPT_CONTROLLER_BACKEND_PASSWORD` | yes | Service account password |
+| `ATTEMPT_CONTROLLER_LABS_NAMESPACE` | yes | Namespace with `LabEnvironment` objects |
 | `ATTEMPT_CONTROLLER_BACKEND_TLS_VERIFY` | no | Set to `false` to skip TLS verification when connecting to PocketBase (default: verify) |
+
+The controller needs a Role in the labs namespace only: `get`, `list`, `watch`,
+`create`, `patch` and `delete` on `labenvironments`.
 
 Kubernetes access uses in-cluster config when available, falling back to the
 local kubeconfig for development.

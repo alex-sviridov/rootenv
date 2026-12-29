@@ -11,8 +11,6 @@ import (
 	"k8s.io/apimachinery/pkg/watch"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/tools/cache"
-
-	"github.com/alex-sviridov/rootenv/services/attempt-controller/internal/k8s"
 )
 
 const resyncPeriod = 5 * time.Minute
@@ -20,13 +18,13 @@ const resyncPeriod = 5 * time.Minute
 // Run lists all existing LabEnvironment CRs, reconciles each, then watches for
 // changes and reconciles on every Add/Update/Delete event until ctx is cancelled.
 // It is intended to run as a goroutine.
-func (r *Reconciler) Run(ctx context.Context, dyn dynamic.Interface) {
+func (r *Reconciler) Run(ctx context.Context, labEnvs dynamic.ResourceInterface) {
 	lw := &cache.ListWatch{
 		ListWithContextFunc: func(ctx context.Context, opts metav1.ListOptions) (runtime.Object, error) {
-			return dyn.Resource(k8s.LabEnvironmentGVR).List(ctx, opts)
+			return labEnvs.List(ctx, opts)
 		},
 		WatchFuncWithContext: func(ctx context.Context, opts metav1.ListOptions) (watch.Interface, error) {
-			return dyn.Resource(k8s.LabEnvironmentGVR).Watch(ctx, opts)
+			return labEnvs.Watch(ctx, opts)
 		},
 	}
 

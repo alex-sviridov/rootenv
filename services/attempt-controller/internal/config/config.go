@@ -10,6 +10,8 @@ type config struct {
 	PbEmail    string
 	PbPassword string
 	TlsVerify  bool
+
+	LabsNamespace string
 }
 
 func Load() (config, error) {
@@ -18,6 +20,8 @@ func Load() (config, error) {
 		PbEmail:    os.Getenv("ATTEMPT_CONTROLLER_BACKEND_USERNAME"),
 		PbPassword: os.Getenv("ATTEMPT_CONTROLLER_BACKEND_PASSWORD"),
 		TlsVerify:  os.Getenv("ATTEMPT_CONTROLLER_BACKEND_TLS_VERIFY") != "false",
+
+		LabsNamespace: os.Getenv("ATTEMPT_CONTROLLER_LABS_NAMESPACE"),
 	}
 	if cfg.PbURL == "" {
 		return config{}, fmt.Errorf("ATTEMPT_CONTROLLER_BACKEND_URL is required")
@@ -27,6 +31,9 @@ func Load() (config, error) {
 	}
 	if cfg.PbPassword == "" {
 		return config{}, fmt.Errorf("ATTEMPT_CONTROLLER_BACKEND_PASSWORD is required")
+	}
+	if cfg.LabsNamespace == "" {
+		return config{}, fmt.Errorf("ATTEMPT_CONTROLLER_LABS_NAMESPACE is required")
 	}
 	return cfg, nil
 }
