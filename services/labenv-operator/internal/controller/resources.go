@@ -129,13 +129,14 @@ func newPod(env *labv1alpha1.LabEnvironment, asset labv1alpha1.Asset, clusterDom
 }
 
 // setupHook runs the setup script next to the image's own command. The pod does not become
-// ready until the script succeeds, and is stopped if it fails.
+// ready until the script succeeds, and is stopped if it fails. Kubernetes drops the output of
+// hooks, so the script writes to the container's log and prints its commands there.
 func setupHook(script string) *corev1.Lifecycle {
 	if script == "" {
 		return nil
 	}
 	return &corev1.Lifecycle{PostStart: &corev1.LifecycleHandler{
-		Exec: &corev1.ExecAction{Command: []string{"/bin/sh", "-ec", script}},
+		Exec: &corev1.ExecAction{Command: []string{"/bin/sh", "-exc", "exec >/proc/1/fd/1 2>&1\n" + script}},
 	}}
 }
 
