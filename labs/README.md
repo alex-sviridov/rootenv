@@ -58,7 +58,7 @@ Rules:
 - Task order in `content` is the sidebar order.
 - Each entry in `environment.assets` becomes one `servers` record per attempt; the asset's `name` is what the frontend/relay uses to address that server (e.g. in `/relay/exec/<attemptID>/<assetName>/`).
 - `protocols` currently only has one real value in use: `exec` (proxied via relay-exec's `kubectl exec`).
-- `setup` is a shell script executed once when the asset's container starts — use it for anything that needs to exist before the student's first command (users, keys, seeded files).
+- `setup` is a shell script executed once, as root, right after the asset's container starts — use it for anything that needs to exist before the student's first command (users, keys, seeded files). It runs with `sh -e`: any failed command stops the asset. The terminal opens as root, so the student's own files belong in `/root`.
 
 ## Exercises (auto-grading)
 
