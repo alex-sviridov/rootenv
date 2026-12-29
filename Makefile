@@ -3,58 +3,36 @@ ifneq (,$(wildcard ./.env))
     export
 endif
 
-.PHONY: dev-cluster dev prod-deploy dbusers-init labs-sync sandbox sandbox-platform-deploy sandbox-deploy pre-commit
+.PHONY: check-context dev dev-polling sandbox sandbox-deploy bootstrap dbusers-init labs-sync
 
-sandbox sandbox-platform-deploy sandbox-deploy: export SKAFFOLD_KUBECONFIG = $(SANDBOX_KUBECONFIG)
-sandbox sandbox-platform-deploy sandbox-deploy: export SKAFFOLD_DEFAULT_REPO = $(SANDBOX_REPO)
-.dev-dbusers-init .dev-labs-sync: export POCKETBASE_URL = http://localhost:80/api/
+sandbox: export SKAFFOLD_DEFAULT_REPO = $(SANDBOX_REPO)
 
+# Every target that touches a cluster uses the current kubectl context.
+# KUBE_CONTEXT must name it, so a deploy never lands in the wrong cluster.
+check-context:
+	@test -n "$(KUBE_CONTEXT)" || { echo "KUBE_CONTEXT is not set, see .env.default"; exit 1; }
+	@current=$$(kubectl config current-context); \
+	test "$$current" = "$(KUBE_CONTEXT)" || { echo "current context is '$$current', expected '$(KUBE_CONTEXT)'"; exit 1; }
 
-.dev-cluster-remove:
-	k3d cluster delete rootenv || true
-
-.dev-cluster-create:
-	k3d cluster create --config deploy/k3d.yaml
-	k3d kubeconfig merge rootenv --kubeconfig-merge-default --kubeconfig-switch-context
-	kubectl wait --for=condition=Ready node --all --timeout=90s
-	kubectl apply -f deploy/base/00-namespace-infra.yaml
-	kubectl wait --for=create crd/middlewares.traefik.io --timeout=90s
-	k3d kubeconfig get rootenv > ~/.kube/rootenv-dev
-
-dev-rebuild:
+dev: check-context
 	skaffold run --cache-artifacts=false
 
-.wait-backend:
-	kubectl wait --for=condition=Available deployment/backend -n rootenv-infra --timeout=90s
-
-dev-cluster: .dev-cluster-remove .dev-cluster-create dev-rebuild .wait-backend .dev-dbusers-init .dev-labs-sync
-
-.dev-dbusers-init:
-	python3 ./scripts/dbusers-init.py
-
-.dev-labs-sync:
-	python3 ./scripts/labs-sync.py labs/definitions/
-
-dev-polling:
+dev-polling: check-context
 	skaffold dev --cleanup=false --trigger=polling
 
-k3d-run:
-	k3d cluster start rootenv
-
-sandbox:
+sandbox: check-context
 	skaffold run -p sandbox --cache-artifacts=false
 
-sandbox-platform-deploy:
-	/bin/bash deploy/platform/install.sh
-
-sandbox-deploy:
+sandbox-deploy: check-context
 	kubectl apply -k deploy/overlays/sandbox/
 
-dbusers-init:
+bootstrap: check-context
+	kubectl wait --for=condition=Available deployment/backend -n rootenv-infra --timeout=90s
+	$(MAKE) dbusers-init
+	$(MAKE) labs-sync
+
+dbusers-init: check-context
 	python3 ./scripts/dbusers-init.py
 
 labs-sync:
 	python3 ./scripts/labs-sync.py labs/definitions/
-
-pre-commit:
-	pre-commit run --all-files

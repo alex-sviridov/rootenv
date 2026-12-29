@@ -2,7 +2,7 @@
 
 > Self-hosted platform for on-demand, isolated Linux learning environments on Kubernetes. Runs on your own cluster, light on resources, with no external dependencies — bring your own labs and own your data.
 
-Rootenv provisions ephemeral lab environments on demand — each lab runs fully isolated, accessible through a browser-based terminal with built-in task tracking. Drop it onto a k3s cluster, add your own labs, and run a full Linux training platform on hardware you control.
+Rootenv provisions ephemeral lab environments on demand — each lab runs fully isolated, accessible through a browser-based terminal with built-in task tracking. Drop it onto your Kubernetes cluster, add your own labs, and run a full Linux training platform on hardware you control.
 
 <!-- TODO: add demo.gif here -->
 
@@ -55,139 +55,51 @@ relay-grader --[WebSocket]\nassertion\nresults--> Frontend
 - **Go** — all the services
 - **PocketBase** — `backend` (embedded DB + REST API)
 - **Vue.js** — `frontend` (JS)
-- **Skaffold + k3d** — local development workflow
+- **Skaffold** — development workflow
 
 ## Quickstart
 
-### Remote (K3S)
+Rootenv installs into a Kubernetes cluster you already have. This repository does not create one.
 
-Prerequisites:
-- (https://opentofu.org/docs/intro/install/)[`opentofy`]
-- (https://kubernetes.io/docs/tasks/tools/install-kubectl-linux/)[`kubectl`]
-- (https://helm.sh/docs/intro/install/)[`helm`]
+> The deployment is being reworked, see [docs/adr](docs/adr/). The steps below describe the current manifests, which still need Traefik.
 
-```bash
-# Make secrets
-cp scripts/.env.example scripts/.env
-vi scripts/.env
+### Cluster requirements
 
-cp infra/terraform/environments/sandbox/terraform.tfvars.example infra/terraform/environments/sandbox/terraform.tfvars
-vi infra/terraform/environments/sandbox/terraform.tfvars
+- Traefik with its CRDs: in `kube-system` for the `dev` overlay, in `traefik-system` for `sandbox`
+- a CNI that enforces NetworkPolicy
+- a StorageClass named `local-path`
+- cluster-admin rights for the installation
 
-PASS=password123
-kubectl create secret generic attempt-controller-secrets -n rootenv-infra --from-literal ATTEMPT_CONTROLLER_BACKEND_USERNAME=attempt-controller@example.local --from-literal ATTEMPT_CONTROLLER_BACKEND_PASSWORD=$PASS --dry-run=client -o yaml > deploy/base/50-attempt-controller-secrets.yaml
+You also need `kubectl`, `make`, Python 3 with PyYAML and, to build images, Docker and [Skaffold](https://skaffold.dev).
 
-# Bootstrap k3s cluster
-
-cd infra/terraform/environments/sandbox
-tofu init
-tofu apply
-
-# Use the provisioned kubeconfig
-
-export KUBECONFIG=/home/alex/.kube/rootenv-sandbox
-
-# Install platform components
-
-make sandbox-platform-deploy
-
-# Deploy app
-
-make sandbox-deploy
-
-# Bootstrap users
-
-make dbusers-init
-
-# Upload lab definitions
-
-make labs-sync
-
-```
-
-### Remote development (K3S + Skaffold )
-
-Prerequisites:
-- (https://opentofu.org/docs/intro/install/)[`opentofy`]
-- (https://kubernetes.io/docs/tasks/tools/install-kubectl-linux/)[`kubectl`]
-- (https://helm.sh/docs/intro/install/)[`helm`]
+### Install
 
 ```bash
-# Generate github token
-# GitHub -> Settings -> Developer Settings -> Personal Access Tokens
-# Required permissions: write:packages, repo
-echo "TOKEN" | docker login ghcr.io -u alex-sviridov --password-stdin
-# Make skaffold secrets
-cp .env.example .env
+# Set KUBE_CONTEXT, and SANDBOX_REPO if you push images
+cp .env.default .env
 vi .env
 
-# Make secrets
+# Set the PocketBase URL and admin credentials
 cp scripts/.env.example scripts/.env
 vi scripts/.env
 
-cp infra/terraform/environments/sandbox/terraform.tfvars.example infra/terraform/environments/sandbox/terraform.tfvars
-vi infra/terraform/environments/sandbox/terraform.tfvars
-
 PASS=password123
 kubectl create secret generic attempt-controller-secrets -n rootenv-infra --from-literal ATTEMPT_CONTROLLER_BACKEND_USERNAME=attempt-controller@example.local --from-literal ATTEMPT_CONTROLLER_BACKEND_PASSWORD=$PASS --dry-run=client -o yaml > deploy/base/50-attempt-controller-secrets.yaml
-
-# Bootstrap k3s cluster
-
-cd infra/terraform/environments/sandbox
-tofu init
-tofu apply
-cd -
-
-# Use the provisioned kubeconfig
-export KUBECONFIG=/home/alex/.kube/rootenv-sandbox
-
-# Install platform components
-make sandbox-platform-deploy
-
-# Deploy app
-make sandbox
-
-# Bootstrap users
-make dbusers-init
-
-# Upload lab definitions
-
-make labs-sync
-
 ```
 
-### Local development (K3D + Skaffold)
+Deploy with one of these. Each one refuses to run unless the current kubectl context is `KUBE_CONTEXT`.
 
-Prerequisites: 
- - Docker
- - [k3d](https://k3d.io)
- - [Skaffold](https://skaffold.dev)
- - `kubectl`
- - `make`
+| Command | What it does |
+|---|---|
+| `make dev` | builds images locally and deploys them; the cluster must see your local images |
+| `make dev-polling` | same, and redeploys on every change |
+| `make sandbox` | builds images, pushes them to `SANDBOX_REPO` and deploys; run `docker login` first |
+
+Then create the users and load the labs:
 
 ```bash
-# Make secrets
-cp scripts/.env.example scripts/.env
-vi scripts/.env 
-
-PASS=password123
-kubectl create secret generic attempt-controller-secrets -n rootenv-infra --from-literal ATTEMPT_CONTROLLER_BACKEND_USERNAME=attempt-controller@example.local --from-literal ATTEMPT_CONTROLLER_BACKEND_PASSWORD=$PASS --dry-run=client -o yaml > deploy/base/50-attempt-controller-secrets.yaml
-
-# Provision a local k3d cluster, apply manifests
-make dev-cluster
-export KUBECONFIG=/home/alex/.kube/rootenv-dev
-
-# Open the UI
-open http://localhost/
-
-# For active development with hot apply and hot rebuild
-make dev-polling
-
-# After a cluster restart (e.g. after a reboot), just start it back up — no rebuild needed:
-
-make k3d-run
+make bootstrap
 ```
-
 
 ## Repository layout
 
@@ -195,7 +107,6 @@ make k3d-run
 .
 ├── services/        # platform services 
 ├── deploy/          # Kubernetes manifests and deployment configs
-├── infra/           # Terraform infrastructure configuration
 ├── labs/            # lab definitions (YAML) and lab base images
 │   ├── definitions/ # YAML lab definitions to be loaded into the backend
 │   └── images/      # Dockerfiles for lab base images
@@ -215,7 +126,6 @@ Tracked in [GitHub Issues](../../issues). Major directions:
 - VM-based labs with Kata Containers
 - Lab content for variosus certification tracks
 - Hybrid deployment model: on-prem Kubernetes runtime with AWS-based backup, observability, and DR
-- Terraform modules for repeatable infrastructure provisioning
 - Centralized observability via Prometheus + Grafana
 
 ## License

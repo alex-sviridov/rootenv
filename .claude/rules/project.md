@@ -7,7 +7,7 @@ Web interface for interactive Linux learning — browse labs, provision a termin
 - **Backend** (`/backend`) — PocketBase; see [backend.md](backend.md)
 - **Relay** (`/relay`) — Go WebSocket-to-SSH proxy; see [relay.md](relay.md)
 - **Labs** (`/labs`) — YAML definitions synced into PocketBase on startup; see [labs.md](labs.md)
-- **Infrastructure** (`/infra`) — Docker Compose + Nginx; see [infra.md](infra.md)
+- **Deployment** (`/deploy`) — Kubernetes manifests for an existing cluster; decisions in `docs/adr/`
 
 ## Labs Format
 - Subdirectories = groups; YAML filename (no extension) = slug. E.g. `labs/rhcsa/rhcsa-lab1.yaml` → slug `rhcsa-lab1`, group `rhcsa`
