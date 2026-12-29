@@ -20,7 +20,7 @@ import (
 
 const (
 	subscriptionReconnectBackoff = 5 * time.Second
-	fullResyncInterval           = 5 * time.Minute
+	subscriptionMaxAge           = 5 * time.Minute
 	pbConnectBackoff             = 10 * time.Second
 	healthAddr                   = ":8081"
 )
@@ -74,7 +74,10 @@ func main() {
 
 	rec := downstream.NewReconciler(labEnvs, pb)
 
-	go pb.RunAttemptSubscription(ctx, func(action string, pbRec pocketbase.AttemptRecord) {
+	upRec := upstream.NewReconciler(pb)
+	go upRec.Run(ctx, labEnvs)
+
+	pb.RunAttemptSubscription(ctx, func(action string, pbRec pocketbase.AttemptRecord) {
 		if pbRec.DesiredState == downstream.DesiredStateDecommissioned && pbRec.CurrentState == downstream.DesiredStateDecommissioned {
 			return
 		}
@@ -107,19 +110,5 @@ func main() {
 		rec.ReconcileAttempt(ctx, a)
 	}, func(ctx context.Context) {
 		rec.ResyncAttempts(ctx)
-	}, subscriptionReconnectBackoff)
-
-	upRec := upstream.NewReconciler(pb)
-	go upRec.Run(ctx, labEnvs)
-
-	ticker := time.NewTicker(fullResyncInterval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			rec.ResyncAttempts(ctx)
-		}
-	}
+	}, subscriptionMaxAge, subscriptionReconnectBackoff)
 }

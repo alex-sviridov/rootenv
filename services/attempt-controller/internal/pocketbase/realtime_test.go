@@ -43,7 +43,7 @@ func TestSubscribeAttempts(t *testing.T) {
 			w.Header().Set("Content-Type", "text/event-stream")
 			w.WriteHeader(http.StatusOK)
 
-			_, _ = fmt.Fprintf(w,"id:0\nevent:PB_CONNECT\ndata:%s\n\n", `{"clientId":"client123"}`)
+			_, _ = fmt.Fprintf(w, "id:0\nevent:PB_CONNECT\ndata:%s\n\n", `{"clientId":"client123"}`)
 			flusher.Flush()
 
 			select {
@@ -56,7 +56,7 @@ func TestSubscribeAttempts(t *testing.T) {
 
 			rec := AttemptRecord{ID: "a1", UserId: "u1", Lab: "rhcsa-lab1", CurrentState: "provisioning", DesiredState: "provisioned"}
 			data, _ := json.Marshal(map[string]any{"action": "update", "record": rec})
-			_, _ = fmt.Fprintf(w,"id:1\nevent:attempts/a1\ndata:%s\n\n", data)
+			_, _ = fmt.Fprintf(w, "id:1\nevent:attempts/a1\ndata:%s\n\n", data)
 			flusher.Flush()
 
 			<-r.Context().Done()
@@ -138,7 +138,7 @@ func TestSubscribeAttemptsCallsOnConnect(t *testing.T) {
 			flusher := w.(http.Flusher)
 			w.Header().Set("Content-Type", "text/event-stream")
 			w.WriteHeader(http.StatusOK)
-			_, _ = fmt.Fprintf(w,"id:0\nevent:PB_CONNECT\ndata:%s\n\n", `{"clientId":"client123"}`)
+			_, _ = fmt.Fprintf(w, "id:0\nevent:PB_CONNECT\ndata:%s\n\n", `{"clientId":"client123"}`)
 			flusher.Flush()
 			<-r.Context().Done()
 		case http.MethodPost:
@@ -174,37 +174,23 @@ func TestSubscribeAttemptsCallsOnConnect(t *testing.T) {
 	}
 }
 
-func TestSubscribeRealtimeReauthsOn401(t *testing.T) {
+func TestRunAttemptSubscriptionReplacesOldConnections(t *testing.T) {
 	mux := http.NewServeMux()
-	var authCalls int
+	var logins atomic.Int32
 	mux.HandleFunc("/api/collections/users/auth-with-password", func(w http.ResponseWriter, r *http.Request) {
-		authCalls++
-		token := fmt.Sprintf("tok%d", authCalls)
-		_ = json.NewEncoder(w).Encode(map[string]any{"token": token})
+		_ = json.NewEncoder(w).Encode(map[string]any{"token": fmt.Sprintf("tok%d", logins.Add(1))})
 	})
-
-	var postCalls atomic.Int32
+	tokens := make(chan string, 10)
 	mux.HandleFunc("/api/realtime", func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method {
-		case http.MethodGet:
-			flusher := w.(http.Flusher)
-			w.Header().Set("Content-Type", "text/event-stream")
-			w.WriteHeader(http.StatusOK)
-			_, _ = fmt.Fprintf(w,"id:0\nevent:PB_CONNECT\ndata:%s\n\n", `{"clientId":"client123"}`)
-			flusher.Flush()
-			<-r.Context().Done()
-		case http.MethodPost:
-			postCalls.Add(1)
-			if r.Header.Get("Authorization") != "tok2" {
-				w.WriteHeader(http.StatusUnauthorized)
-				return
-			}
+		if r.Method == http.MethodPost {
+			tokens <- r.Header.Get("Authorization")
 			w.WriteHeader(http.StatusNoContent)
-		default:
-			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
 		}
+		_, _ = fmt.Fprintf(w, "event:PB_CONNECT\ndata:%s\n\n", `{"clientId":"client123"}`)
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
 	})
-
 	ts := httptest.NewServer(mux)
 	defer ts.Close()
 
@@ -212,22 +198,31 @@ func TestSubscribeRealtimeReauthsOn401(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewClient: %v", err)
 	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	connected := make(chan struct{})
-	go func() {
-		_ = c.SubscribeAttempts(ctx, func(string, AttemptRecord) {}, func(context.Context) { close(connected) })
-	}()
+	resyncs := make(chan error, 10)
+	go c.RunAttemptSubscription(ctx, func(string, AttemptRecord) {}, func(ctx context.Context) {
+		resyncs <- ctx.Err()
+	}, 200*time.Millisecond, time.Minute)
 
-	select {
-	case <-connected:
-	case <-ctx.Done():
-		t.Fatal("timed out waiting for the subscription")
-	}
-	if got := postCalls.Load(); got != 2 || c.currentToken() != "tok2" {
-		t.Fatalf("postCalls = %d, token = %q", got, c.currentToken())
+	for _, want := range []string{"tok2", "tok3"} {
+		select {
+		case got := <-tokens:
+			if got != want {
+				t.Fatalf("subscribed with %q, want %q", got, want)
+			}
+		case <-ctx.Done():
+			t.Fatalf("no connection with %q", want)
+		}
+		select {
+		case err := <-resyncs:
+			if err != nil {
+				t.Fatalf("resync context: %v", err)
+			}
+		case <-ctx.Done():
+			t.Fatal("no resync after connecting")
+		}
 	}
 }
 
@@ -247,7 +242,7 @@ func TestRunAttemptSubscriptionReconnectsAfterFailure(t *testing.T) {
 				flusher := w.(http.Flusher)
 				w.Header().Set("Content-Type", "text/event-stream")
 				w.WriteHeader(http.StatusOK)
-				_, _ = fmt.Fprintf(w,"id:0\nevent:PB_CONNECT\ndata:%s\n\n", `{"clientId":"client1"}`)
+				_, _ = fmt.Fprintf(w, "id:0\nevent:PB_CONNECT\ndata:%s\n\n", `{"clientId":"client1"}`)
 				flusher.Flush()
 				return
 			}
@@ -255,12 +250,12 @@ func TestRunAttemptSubscriptionReconnectsAfterFailure(t *testing.T) {
 			flusher := w.(http.Flusher)
 			w.Header().Set("Content-Type", "text/event-stream")
 			w.WriteHeader(http.StatusOK)
-			_, _ = fmt.Fprintf(w,"id:0\nevent:PB_CONNECT\ndata:%s\n\n", `{"clientId":"client2"}`)
+			_, _ = fmt.Fprintf(w, "id:0\nevent:PB_CONNECT\ndata:%s\n\n", `{"clientId":"client2"}`)
 			flusher.Flush()
 
 			rec := AttemptRecord{ID: "a1", CurrentState: "provisioning"}
 			data, _ := json.Marshal(map[string]any{"action": "update", "record": rec})
-			_, _ = fmt.Fprintf(w,"id:1\nevent:attempts/a1\ndata:%s\n\n", data)
+			_, _ = fmt.Fprintf(w, "id:1\nevent:attempts/a1\ndata:%s\n\n", data)
 			flusher.Flush()
 
 			<-r.Context().Done()
@@ -296,7 +291,7 @@ func TestRunAttemptSubscriptionReconnectsAfterFailure(t *testing.T) {
 		}{action, rec}
 	}, func(context.Context) {
 		atomic.AddInt32(&onConnectCalls, 1)
-	}, 10*time.Millisecond)
+	}, time.Minute, 10*time.Millisecond)
 
 	select {
 	case ev := <-events:
