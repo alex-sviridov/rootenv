@@ -9,11 +9,11 @@ The repository created its own clusters: Terraform for a Hetzner VM with k3s, k3
 
 ## Decision
 
-- The repository starts from a working cluster and never creates one. It installs into the current kubectl context.
+- The repository starts from a working cluster and never provisions servers. It installs into the current kubectl context.
 - One Helm chart replaces the Kustomize base and overlays. Environments differ only in their values files.
 - External traffic goes through Gateway API, with static HTTPRoutes attached to a Gateway that already exists. Traefik is no longer used.
 - Creating users and loading labs become Jobs in the chart.
-- Local development works on any cluster through Skaffold and port-forwarding, without a Gateway.
+- Local development uses a disposable k3d cluster, created by one command without extra components. Skaffold deploys the same chart, and the Vite dev server with port-forwarding does the job of the Gateway. kind was rejected: it cannot run pods with user namespaces.
 
 ## Consequences
 
@@ -23,5 +23,4 @@ The repository created its own clusters: Terraform for a Hetzner VM with k3s, k3
 
 ## Implementation status
 
-- Done: Terraform, k3d, Traefik and Kustomize are removed; the Helm chart with Gateway API routes and the Job that creates the service account and loads labs.
-- To do: local development without a Gateway.
+Done. The old provisioning (Terraform, k3d with Traefik, Kustomize) is removed.

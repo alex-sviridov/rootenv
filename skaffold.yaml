@@ -4,10 +4,11 @@ metadata:
   name: rootenv
 build:
   local:
-    push: false
+    push: true
     useDockerCLI: true
     useBuildkit: true
   artifacts:
+    # The local profile removes this entry by its position.
     - image: frontend
       context: services/frontend
     - image: backend
@@ -52,9 +53,19 @@ deploy:
           labs.images.ubuntu-sshd: "{{.IMAGE_FULLY_QUALIFIED_ubuntu_sshd}}"
 
 profiles:
-  - name: sandbox
-    build:
-      local:
-        push: true
-        useDockerCLI: true
-        useBuildkit: true
+  # k3d cluster from `make cluster`. Skaffold loads the images into it without a registry.
+  # The frontend is served by Vite.
+  - name: local
+    patches:
+      - {op: replace, path: /build/local/push, value: false}
+      - {op: remove, path: /build/artifacts/0}
+      - {op: remove, path: /deploy/helm/releases/0/setValueTemplates/images.frontend}
+      - {op: remove, path: /deploy/helm/releases/0/valuesFiles}
+      - {op: add, path: /deploy/kubeContext, value: k3d-rootenv}
+      - {op: add, path: /deploy/helm/releases/0/setValues/frontend.replicas, value: 0}
+      - {op: add, path: /deploy/helm/releases/0/setValues/relay.replicas, value: 1}
+      - {op: add, path: /deploy/helm/releases/0/setValues/relay.drainSeconds, value: 5}
+    portForward:
+      - {resourceType: service, resourceName: backend, namespace: rootenv-infra, port: 8090, localPort: 8090}
+      - {resourceType: service, resourceName: relay-exec, namespace: rootenv-infra, port: 8080, localPort: 8091}
+      - {resourceType: service, resourceName: relay-grader, namespace: rootenv-infra, port: 8080, localPort: 8092}
