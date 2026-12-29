@@ -217,6 +217,22 @@ var _ = Describe("LabEnvironment operator", Ordered, func() {
 		}).Should(Succeed())
 	})
 
+	DescribeTable("fails the lab when an asset stops", func(name string, phase corev1.PodPhase) {
+		Expect(k8sClient.Create(ctx, newEnv(name, asset("one"), asset("two")))).To(Succeed())
+		markReady("a-" + name + "-one")
+		pod := getPod("a-" + name + "-two")
+		pod.Status.Phase = phase
+		Expect(k8sClient.Status().Update(ctx, pod)).To(Succeed())
+		Eventually(func(g Gomega) {
+			env := getEnv(g, name)
+			g.Expect(env.Status.Phase).To(Equal(phaseFailed))
+			g.Expect(readyMessage(env)).To(Equal("stopped: two"))
+		}).Should(Succeed())
+	},
+		Entry("with an error", "stopped1", corev1.PodFailed),
+		Entry("with exit code 0", "stopped2", corev1.PodSucceeded),
+	)
+
 	DescribeTable("refuses labs with bad resource limits", func(name, cpu, memory, message string) {
 		first, second := asset("one"), asset("two")
 		second.CPU, second.Memory = cpu, memory

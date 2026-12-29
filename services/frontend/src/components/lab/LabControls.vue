@@ -83,6 +83,10 @@ async function refresh() {
         />
       </div>
 
+      <p v-if="attemptState === 'failed' && !anotherLabRunning" class="text-xs text-red-400 px-1">
+        The lab has failed. Decommission it and provision it again.
+      </p>
+
       <div v-if="attempts.error" class="text-xs text-red-400 px-1">{{ attempts.error }}</div>
 
       <button

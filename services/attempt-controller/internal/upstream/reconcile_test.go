@@ -34,6 +34,7 @@ func TestPhaseMapping(t *testing.T) {
 		{"Pending", "provisioning"},
 		{"Degraded", "provisioning"},
 		{"Ready", "provisioned"},
+		{"Failed", "failed"},
 		{"Terminating", "decommissioned"},
 	}
 	for _, tc := range cases {
@@ -49,7 +50,8 @@ func TestAssetPhaseMapping(t *testing.T) {
 		want  string
 	}{
 		{"Running", "provisioned"},
-		{"Succeeded", "provisioned"},
+		{"Succeeded", "failed"},
+		{"Failed", "failed"},
 		{"Pending", "provisioning"},
 		{"Terminating", "decommissioned"},
 		{"Unknown", "pending"},

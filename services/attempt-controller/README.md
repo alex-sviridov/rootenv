@@ -52,7 +52,7 @@ Two goroutines run concurrently after startup.
 3. Reconciling a `LabEnvironment` (whose name is the PocketBase attempt ID):
    - writes `attempts.current_state` from `Status.Phase`:
      `Pending`/`Degraded` → `provisioning`, `Ready` → `provisioned`,
-     `Terminating` → `decommissioning`;
+     `Failed` → `failed`, `Terminating` → `decommissioned`;
    - writes `attempts.expires_at` from `Status.ExpiresAt` once (never
      overwritten on subsequent reconciles);
    - writes `attempts.assets` as a JSON array `[{name, state, status, protocols}]`
