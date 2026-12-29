@@ -1,19 +1,13 @@
-// ─── Before update: block regular users from writing current_state ────────────
+// ─── Before update: users may only change desired_state ─────────────────────
 onRecordUpdateRequest((e) => {
-    const auth = e.auth
-    // No auth = admin/hook context ($app.save); allow unconditionally.
-    if (!auth) { e.next(); return }
-    // Service accounts (contmgr, relay) may write any field via API.
-    const svcRole = auth.getString ? auth.getString("svc_role") : ""
-    if (svcRole === "attempt-controller" ) { e.next(); return }
-    if (e.requestInfo().body["expires_at"] !== undefined) {
-        throw new ForbiddenError("expires_at is read-only")
-    }
-    if (e.requestInfo().body["assets"] !== undefined) {
-        throw new ForbiddenError("expires_at is read-only")
-    }
-    if (e.requestInfo().body["current_state"] !== undefined) {
-        throw new ForbiddenError("current_state is read-only")
+    // Superusers and attempt-controller may write any field.
+    const isService = e.auth && e.auth.getString("svc_role") === "attempt-controller"
+    if (e.hasSuperuserAuth() || isService) { e.next(); return }
+
+    for (const field of Object.keys(e.requestInfo().body)) {
+        if (field !== "desired_state") {
+            throw new ForbiddenError(field + " is read-only")
+        }
     }
     e.next()
 }, "attempts")
