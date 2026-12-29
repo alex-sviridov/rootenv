@@ -14,7 +14,7 @@ rule: Always read this file before writing any backend migration, hook, or API h
 | verified | bool | |
 | name | text | |
 | avatar | file | image types only |
-| svc_role | text | `relay`, `attempt-controller` for service accounts |
+| svc_role | text | `attempt-controller` for the service account; grants access to all attempts, only a superuser may set it (create/update rules) |
 | password / tokenKey | hidden | auth internals |
 
 ## labs (base)
@@ -57,11 +57,11 @@ Rules:
 - `createRule`: `@request.auth.id = user.id`
 - `listRule/viewRule`: `@request.auth.id = user.id || @request.auth.svc_role = 'attempt-controller'`
 - `updateRule`: `@request.auth.id = user.id || @request.auth.svc_role = 'attempt-controller'`
-  - Users can only patch `desired_state`. `attempt-controller` may patch `current_state`, `expires_at`, `assets` (before-update hook enforces this).
+  - Users can only patch `desired_state`. `attempt-controller` may patch every field (before-update hook enforces this).
 
 ## Hooks
 `pb_hooks/attempts.pb.js`:
-- **before-update**: blocks regular users from writing `current_state`, `expires_at`, or `assets`; `attempt-controller` svc_role bypasses
+- **before-update**: regular users may write only `desired_state`; superusers and `attempt-controller` svc_role bypass
 - **before-create**: validates one-active-attempt constraint; copies `labs.title` → `lab_name`; sets `current_state=new`, `desired_state=provisioned`
 
 No after-create hook. No `attempt_configs`. The attempt-controller reads `labs.environment` directly via `?expand=lab` on the attempts API.
