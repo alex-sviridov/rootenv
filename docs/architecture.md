@@ -53,6 +53,6 @@ graph TD
 
 ## Deployment
 
-Runs on Kubernetes (k3d for local dev). Stateful components: Backend (PocketBase with a PVC). Stateless and horizontally scalable: Frontend, Relay, ContMgr.
+Runs on an existing Kubernetes cluster; this repo does not create one (see [ADR 0001](adr/0001-deploy-to-an-existing-cluster.md)). Stateful components: Backend (PocketBase with a PVC). Stateless and horizontally scalable: Frontend, Relay, ContMgr.
 
 Lab definitions live in the repo under `labs/` and are synced into PocketBase manually. Subdirectory = group; filename (no extension) = slug.
