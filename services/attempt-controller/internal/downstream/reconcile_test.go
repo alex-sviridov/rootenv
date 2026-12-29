@@ -15,6 +15,8 @@ import (
 	"github.com/alex-sviridov/rootenv/services/attempt-controller/internal/k8s"
 )
 
+const testNamespace = "rootenv-labs"
+
 // applyAsCreateOrUpdate makes the fake dynamic client's Server-Side Apply
 // behave like a real apiserver: create if absent, overwrite if present.
 func applyAsCreateOrUpdate(dyn *fake.FakeDynamicClient) {
@@ -28,6 +30,7 @@ func applyAsCreateOrUpdate(dyn *fake.FakeDynamicClient) {
 			return true, nil, err
 		}
 		obj.SetName(patchAction.GetName())
+		obj.SetNamespace(patchAction.GetNamespace())
 		gvr := patchAction.GetResource()
 		if _, err := dyn.Tracker().Get(gvr, patchAction.GetNamespace(), patchAction.GetName()); err != nil {
 			if err := dyn.Tracker().Create(gvr, obj, patchAction.GetNamespace()); err != nil {
@@ -46,7 +49,7 @@ func newReconcilerWithFake() (*Reconciler, *fake.FakeDynamicClient, *stubPBClien
 	scheme := runtime.NewScheme()
 	dyn := fake.NewSimpleDynamicClient(scheme)
 	pb := &stubPBClient{}
-	return NewReconciler(dyn, pb), dyn, pb
+	return NewReconciler(dyn.Resource(k8s.LabEnvironmentGVR).Namespace(testNamespace), pb), dyn, pb
 }
 
 func TestToLabEnvironmentIncludesAssetSetup(t *testing.T) {
@@ -131,9 +134,9 @@ func TestReconcileAttemptDecommissionedDeletesLabEnvironment(t *testing.T) {
 	existing := &unstructured.Unstructured{Object: map[string]any{
 		"apiVersion": "lab.rootenv.io/v1alpha1",
 		"kind":       "LabEnvironment",
-		"metadata":   map[string]any{"name": "a1"},
+		"metadata":   map[string]any{"name": "a1", "namespace": testNamespace},
 	}}
-	if err := dyn.Tracker().Create(k8s.LabEnvironmentGVR, existing, ""); err != nil {
+	if err := dyn.Tracker().Create(k8s.LabEnvironmentGVR, existing, testNamespace); err != nil {
 		t.Fatalf("Tracker().Create: %v", err)
 	}
 
@@ -142,7 +145,7 @@ func TestReconcileAttemptDecommissionedDeletesLabEnvironment(t *testing.T) {
 		DesiredState: DesiredStateDecommissioned,
 	})
 
-	_, err := dyn.Resource(k8s.LabEnvironmentGVR).Get(context.Background(), "a1", metav1.GetOptions{})
+	_, err := dyn.Resource(k8s.LabEnvironmentGVR).Namespace(testNamespace).Get(context.Background(), "a1", metav1.GetOptions{})
 	if err == nil {
 		t.Error("expected LabEnvironment to be deleted, but it still exists")
 	}
@@ -199,7 +202,7 @@ func TestResyncAttemptsAppliesActiveAttempts(t *testing.T) {
 
 	r.ResyncAttempts(context.Background())
 
-	obj, err := dyn.Resource(k8s.LabEnvironmentGVR).Get(context.Background(), "a1", metav1.GetOptions{})
+	obj, err := dyn.Resource(k8s.LabEnvironmentGVR).Namespace(testNamespace).Get(context.Background(), "a1", metav1.GetOptions{})
 	if err != nil {
 		t.Fatalf("Get LabEnvironment a1: %v", err)
 	}
@@ -292,9 +295,9 @@ func TestReconcileAttemptDecommissionedDoesNotPatchPocketBaseOnSuccess(t *testin
 	existing := &unstructured.Unstructured{Object: map[string]any{
 		"apiVersion": "lab.rootenv.io/v1alpha1",
 		"kind":       "LabEnvironment",
-		"metadata":   map[string]any{"name": "a1"},
+		"metadata":   map[string]any{"name": "a1", "namespace": testNamespace},
 	}}
-	if err := dyn.Tracker().Create(k8s.LabEnvironmentGVR, existing, ""); err != nil {
+	if err := dyn.Tracker().Create(k8s.LabEnvironmentGVR, existing, testNamespace); err != nil {
 		t.Fatalf("Tracker().Create: %v", err)
 	}
 

@@ -33,7 +33,7 @@ func main() {
 		}
 		os.Exit(0)
 	}
-	
+
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 
@@ -67,12 +67,12 @@ func main() {
 	log.Printf("connected to PocketBase at %s", cfg.PbURL)
 	hs.SetReady(true)
 
-	dyn, err := k8s.NewClient()
+	labEnvs, err := k8s.NewClient(cfg.LabsNamespace)
 	if err != nil {
 		log.Fatal("k8s client failed:", err)
 	}
 
-	rec := downstream.NewReconciler(dyn, pb)
+	rec := downstream.NewReconciler(labEnvs, pb)
 
 	go pb.RunAttemptSubscription(ctx, func(action string, pbRec pocketbase.AttemptRecord) {
 		if pbRec.DesiredState == downstream.DesiredStateDecommissioned && pbRec.CurrentState == downstream.DesiredStateDecommissioned {
@@ -110,7 +110,7 @@ func main() {
 	}, subscriptionReconnectBackoff)
 
 	upRec := upstream.NewReconciler(pb)
-	go upRec.Run(ctx, dyn)
+	go upRec.Run(ctx, labEnvs)
 
 	ticker := time.NewTicker(fullResyncInterval)
 	defer ticker.Stop()

@@ -14,7 +14,7 @@ spec:
     shortNames:
     - labenv
     singular: labenvironment
-  scope: Cluster
+  scope: Namespaced
   versions:
   - additionalPrinterColumns:
     - jsonPath: .status.ready
@@ -40,7 +40,9 @@ spec:
     name: v1alpha1
     schema:
       openAPIV3Schema:
-        description: LabEnvironment is the Schema for the labenvironments API
+        description: |-
+          LabEnvironment is the lab environment of one attempt. Its name is the attempt ID, which
+          must not contain hyphens: relay relies on that to keep attempts apart.
         properties:
           apiVersion:
             description: |-
@@ -90,8 +92,10 @@ spec:
                         MiB of memory.
                       type: string
                     name:
-                      description: Name is a unique identifier for this asset within
-                        the lab environment.
+                      description: |-
+                        Name is a unique identifier for this asset within the lab environment. It is also the
+                        hostname under which the other assets of the environment reach it.
+                      pattern: ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$
                       type: string
                     protocols:
                       description: Protocols is a list of protocols that should be
@@ -110,7 +114,11 @@ spec:
                   - image
                   - name
                   type: object
+                maxItems: 10
                 type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
               exercises:
                 description: Exercises is a list of gradeable exercises extracted
                   from the lab's task markdown.
@@ -181,8 +189,6 @@ spec:
                 description: Assets lists the state of each asset
                 items:
                   properties:
-                    address:
-                      type: string
                     name:
                       type: string
                     phase:
@@ -275,10 +281,14 @@ spec:
                   scheduled to expire and be automatically deleted.
                 format: date-time
                 type: string
-              namespace:
-                description: Namespace is the name of the Kubernetes namespace where
-                  the lab environment is provisioned.
-                type: string
+              passedExercises:
+                description: |-
+                  PassedExercises lists the IDs of exercises the user has passed. It is written by
+                  relay-grader; the operator must not change it.
+                items:
+                  type: string
+                type: array
+                x-kubernetes-list-type: set
               phase:
                 description: Phase reflects overall labenv status
                 type: string
@@ -295,6 +305,9 @@ spec:
         required:
         - spec
         type: object
+        x-kubernetes-validations:
+        - message: name must be 1-40 lowercase letters or digits
+          rule: self.metadata.name.matches('^[a-z0-9]{1,40}$')
     served: true
     storage: true
     subresources:

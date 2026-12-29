@@ -7,22 +7,6 @@ resources:
 patches:
   - path: ./enable-https.yaml
   - target:
-      kind: TLSOption
-      name: relay-exec-no-h2
-    patch: |-
-      apiVersion: traefik.io/v1alpha1
-      kind: TLSOption
-      metadata:
-        name: relay-exec-no-h2
-        namespace: traefik-system
-  - target:
-      kind: Middleware
-      name: relay-auth-middleware
-    patch: |-
-      - op: replace
-        path: /metadata/namespace
-        value: traefik-system
-  - target:
       kind: ConfigMap
       name: frontend-config
     patch: |-
@@ -34,42 +18,12 @@ patches:
         VITE_API_URL: "https://rootenv.sviridov.lu/api/"
         __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS: "rootenv.sviridov.lu"
   - target:
-      kind: NetworkPolicy
-      name: relay-authenticator
-    patch: |-
-      - op: add
-        path: /spec/ingress/0/from/-
-        value:
-          namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: traefik-system
-  - target:
       kind: Deployment
       name: labenv-operator-controller-manager
     patch: |-
       - op: replace
         path: /spec/template/spec/containers/0/imagePullPolicy
         value: Always
-      - op: add
-        path: /spec/template/spec/containers/0/env/-
-        value:
-          name: RELAY_INGRESS_CLASS
-          value: "traefik"
-      - op: add
-        path: /spec/template/spec/containers/0/env/-
-        value:
-          name: RELAY_INGRESS_ANNOTATIONS
-          value: "traefik.ingress.kubernetes.io/router.entrypoints=websecure"
-      - op: add
-        path: /spec/template/spec/containers/0/env/-
-        value:
-          name: RELAY_EXEC_INGRESS_BASE_PATH
-          value: "/relay/exec"
-      - op: add
-        path: /spec/template/spec/containers/0/env/-
-        value:
-          name: RELAY_INGRESS_CONTROLLER_NAMESPACE
-          value: "traefik-system"
 
 images:
   - name: frontend
@@ -78,4 +32,3 @@ images:
   - name: attempt-controller
   - name: relay-exec
   - name: relay-grader
-  - name: relay-authenticator

@@ -39,10 +39,6 @@ build:
       context: services/relay
       docker:
         dockerfile: grader/Dockerfile
-    - image: relay-authenticator
-      context: services/relay-authenticator
-      docker:
-        dockerfile: Dockerfile
     - image: ubuntu-sshd
       context: labs/images/ubuntu-sshd
       docker:
@@ -57,8 +53,6 @@ resourceSelector:
   allow:
     - groupKind: "ConfigMap"
       image: 
-        - ".data.exec"
-        - ".data.grader"
         - ".data.ubuntu-sshd"
 
 profiles:

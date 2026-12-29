@@ -8,8 +8,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/client-go/dynamic"
-
-	"github.com/alex-sviridov/rootenv/services/attempt-controller/internal/k8s"
 )
 
 const DesiredStateDecommissioned = "decommissioned"
@@ -63,12 +61,12 @@ type Exercise struct {
 
 // Reconciler applies attempt state to Kubernetes LabEnvironment resources.
 type Reconciler struct {
-	dyn dynamic.Interface
-	pb  PocketBaseClient
+	labEnvs dynamic.ResourceInterface
+	pb      PocketBaseClient
 }
 
-func NewReconciler(dyn dynamic.Interface, pb PocketBaseClient) *Reconciler {
-	return &Reconciler{dyn: dyn, pb: pb}
+func NewReconciler(labEnvs dynamic.ResourceInterface, pb PocketBaseClient) *Reconciler {
+	return &Reconciler{labEnvs: labEnvs, pb: pb}
 }
 
 // toLabEnvironment translates an Attempt into a LabEnvironment custom resource
@@ -123,7 +121,7 @@ func (r *Reconciler) toLabEnvironment(a Attempt) *unstructured.Unstructured {
 func (r *Reconciler) ReconcileAttempt(ctx context.Context, a Attempt) {
 	if a.DesiredState == DesiredStateDecommissioned {
 		log.Printf("attempt %s: decommission requested (reason: %s), deleting LabEnvironment", a.ID, a.DecommissionReason)
-		err := r.dyn.Resource(k8s.LabEnvironmentGVR).Delete(ctx, a.ID, metav1.DeleteOptions{})
+		err := r.labEnvs.Delete(ctx, a.ID, metav1.DeleteOptions{})
 		if apierrors.IsNotFound(err) {
 			// LabEnvironment never existed or was already deleted — upstream
 			// won't fire a Delete event, so patch PocketBase directly.
@@ -139,7 +137,7 @@ func (r *Reconciler) ReconcileAttempt(ctx context.Context, a Attempt) {
 	}
 
 	obj := r.toLabEnvironment(a)
-	_, err := r.dyn.Resource(k8s.LabEnvironmentGVR).Apply(ctx, a.ID, obj, metav1.ApplyOptions{
+	_, err := r.labEnvs.Apply(ctx, a.ID, obj, metav1.ApplyOptions{
 		FieldManager: "attempt-controller",
 		Force:        true,
 	})

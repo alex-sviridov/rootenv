@@ -39,6 +39,9 @@ type LabEnvironmentSpec struct {
 	// +kubebuilder:default=60
 	TTL int32 `json:"ttl,omitempty"`
 	// Assets is a list of assets that should be provisioned as part of this lab environment.
+	// +listType=map
+	// +listMapKey=name
+	// +kubebuilder:validation:MaxItems=10
 	Assets []Asset `json:"assets"`
 	// Exercises is a list of gradeable exercises extracted from the lab's task markdown.
 	Exercises []Exercise `json:"exercises,omitempty"`
@@ -46,7 +49,9 @@ type LabEnvironmentSpec struct {
 
 // Asset defines a single asset to be provisioned as part of the lab environment, such as a VM or container.
 type Asset struct {
-	// Name is a unique identifier for this asset within the lab environment.
+	// Name is a unique identifier for this asset within the lab environment. It is also the
+	// hostname under which the other assets of the environment reach it.
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`
 	Name string `json:"name"`
 	// Image specifies the lab image name. labenv-operator resolves it against the lab-images
 	// ConfigMap; if no match is found, the name is used as-is (e.g. a public image like "ubuntu").
@@ -109,9 +114,6 @@ type LabEnvironmentStatus struct {
 	// Phase reflects overall labenv status
 	// +optional
 	Phase string `json:"phase,omitempty"`
-	// Namespace is the name of the Kubernetes namespace where the lab environment is provisioned.
-	// +optional
-	Namespace string `json:"namespace,omitempty"`
 	// ExpiresAt is the timestamp when the lab environment is scheduled to expire and be automatically deleted.
 	// +optional
 	ExpiresAt *metav1.Time `json:"expiresAt,omitempty"`
@@ -126,6 +128,12 @@ type LabEnvironmentStatus struct {
 	// Assets lists the state of each asset
 	// +optional
 	Assets []AssetStatus `json:"assets,omitempty"`
+
+	// PassedExercises lists the IDs of exercises the user has passed. It is written by
+	// relay-grader; the operator must not change it.
+	// +listType=set
+	// +optional
+	PassedExercises []string `json:"passedExercises,omitempty"`
 }
 
 type AssetStatus struct {
@@ -133,13 +141,13 @@ type AssetStatus struct {
 	Phase     string   `json:"phase"`
 	Reason    string   `json:"reason,omitempty"`
 	Ready     bool     `json:"ready"`
-	Address   string   `json:"address,omitempty"`
 	Protocols []string `json:"protocols,omitempty"`
 }
 
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
-// +kubebuilder:resource:scope=Cluster,shortName=labenv
+// +kubebuilder:validation:XValidation:rule="self.metadata.name.matches('^[a-z0-9]{1,40}$')",message="name must be 1-40 lowercase letters or digits"
+// +kubebuilder:resource:scope=Namespaced,shortName=labenv
 // +kubebuilder:printcolumn:name="Ready",type=string,JSONPath=`.status.ready`
 // +kubebuilder:printcolumn:name="Status",type=string,JSONPath=`.status.phase`
 // +kubebuilder:printcolumn:name="Owner",type=string,JSONPath=`.spec.ownerName`,priority=1
@@ -147,7 +155,8 @@ type AssetStatus struct {
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
 // +kubebuilder:printcolumn:name="Expires At",type=string,JSONPath=`.status.expiresAt`
 
-// LabEnvironment is the Schema for the labenvironments API
+// LabEnvironment is the lab environment of one attempt. Its name is the attempt ID, which
+// must not contain hyphens: relay relies on that to keep attempts apart.
 type LabEnvironment struct {
 	metav1.TypeMeta `json:",inline"`
 

@@ -11,7 +11,6 @@ images:
   - name: attempt-controller
   - name: relay-exec
   - name: relay-grader
-  - name: relay-authenticator
 
 patches:
   - target:
@@ -20,22 +19,3 @@ patches:
       - op: replace
         path: /spec/template/spec/containers/0/imagePullPolicy
         value: IfNotPresent
-  - target:
-      kind: Deployment
-      name: labenv-operator-controller-manager
-    patch: |-
-      - op: add
-        path: /spec/template/spec/containers/0/env/-
-        value:
-          name: RELAY_INGRESS_CLASS
-          value: "traefik"
-      - op: add
-        path: /spec/template/spec/containers/0/env/-
-        value:
-          name: RELAY_INGRESS_ANNOTATIONS
-          value: "traefik.ingress.kubernetes.io/router.entrypoints=web"
-      - op: add
-        path: /spec/template/spec/containers/0/env/-
-        value:
-          name: RELAY_EXEC_INGRESS_BASE_PATH
-          value: "/relay/exec"

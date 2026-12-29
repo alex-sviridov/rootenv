@@ -1,58 +1,67 @@
 # Architecture
 
-Rootenv is a web platform for interactive Linux learning. The platform provides a wrapper around Kubernetes cluster, allowing users browsing lab exercises, request an isolated ephemeral lab environment, and interact with it through a browser terminal.
+Rootenv is a web platform for interactive Linux learning. Users browse labs, start an isolated temporary environment on Kubernetes and work in it through a browser terminal.
 
 ## Components
 
 | Service | Tech | Responsibility |
 |---|---|---|
-| Frontend | Vue.js | UI — browse labs, terminal, lab content |
-| Backend | PocketBase | Auth, lab catalog, attempt records, command queue |
-| Relay | Go | WebSocket-to-SSH proxy; validates sessions via Backend |
-| ContMgr | Go (controller-runtime) | Kubernetes controller — provisions/decommissions lab pods |
-| Labs | YAML files | Lab definitions synced into Backend on startup |
+| frontend | Vue.js | Lab catalog, terminal, lab content |
+| backend | PocketBase | Users, lab catalog, attempt records |
+| attempt-controller | Go | Creates a `LabEnvironment` for each attempt and copies its status back to the backend |
+| labenv-operator | Go (controller-runtime) | Creates the pods, Service and NetworkPolicy of each `LabEnvironment` |
+| relay-exec | Go | Browser terminal: checks access and runs a shell in the lab pod through the Kubernetes API |
+| relay-grader | Go | Finds completed tasks in the terminal output |
+
+The platform runs in the `rootenv-infra` namespace. `LabEnvironment` objects and lab pods live in `rootenv-labs`. The reasons are in [ADR 0002](adr/0002-two-namespaces-and-shared-relay.md).
 
 ## Diagram
 
 ```mermaid
 graph TD
-    Browser -->|HTTPS| Backend
-    Browser -->|WSS| Relay-SSH
-    Relay-SSH -->|authenficate| Backend
-    Relay-SSH -->|authorize| Backend
-    Relay -->|SSH| Asset
-    ContMgr -->|watch attempts| Backend
-    ContMgr -->|create/delete pods| K8s[Kubernetes]
-    ContMgr -->|update state| Backend
-    K8s --> Asset
+    Browser -->|HTTPS| backend
+    Browser -->|WSS| relay-exec
+    Browser -->|WSS| relay-grader
+    relay-exec -->|check session and attempt owner| backend
+    relay-grader -->|check session and attempt owner| backend
+    relay-exec -->|terminal output| relay-grader
+    relay-exec -->|exec| pods[Lab pods]
+    relay-grader -->|passed exercises| LabEnvironment
+    attempt-controller -->|watch attempts, update state| backend
+    attempt-controller -->|create, delete, watch| LabEnvironment
+    labenv-operator -->|reconcile| LabEnvironment
+    labenv-operator -->|create| pods
 ```
 
 ## Key Flows
 
-**Provision a lab**
-1. User clicks "Start" → Frontend calls Backend to create an `attempt` record.
-2. ContMgr watches for new attempts and provisions a Kubernetes pod for the lab.
-3. Backend stores the pod address in the attempt record.
+**Start a lab**
+1. The frontend creates an attempt in the backend.
+2. attempt-controller creates a `LabEnvironment` with the attempt's ID as its name.
+3. labenv-operator creates a NetworkPolicy, a headless Service and one pod per asset. If the namespace quota is full, it reports `NoCapacity` and tries again.
+4. attempt-controller copies the status to the attempt record, and the frontend shows it.
 
-**Connect to terminal**
-1. Frontend opens a WebSocket to Relay-SSH, passing the session token.
-2. Relay-SSH validates the token with Backend and resolves the target pod address.
-3. Relay-SSH pipes the WebSocket to an SSH connection on the lab pod.
+**Connect to a terminal**
+1. The frontend opens a WebSocket to `/relay/exec/<attempt>/<asset>/`. The session token is in a cookie.
+2. relay-exec checks with the backend that the session is valid and that the attempt belongs to the user.
+3. relay-exec starts a shell in the pod `a-<attempt>-<asset>`.
 
-**Decommission**
-1. User clicks "Stop" (or a new provision is requested — only one active attempt allowed).
-2. Backend marks the attempt as decommissioned.
-3. ContMgr deletes the pod and updates the attempt record.
+**Stop a lab**
+1. The user stops the attempt, or its time runs out.
+2. The `LabEnvironment` is deleted, and Kubernetes deletes everything that belongs to it.
 
 ## Security Boundaries
 
-- **Relay-SSH is the only component that opens SSH connections.** No other service touches lab pods over SSH.
-- **`environment` field in lab YAML is never sent to the frontend.** It contains server/image definitions used only by ContMgr.
-- **ContMgr has scoped RBAC** — it can only manage pods in the `labs` namespace.
-- Session tokens are validated on every Relay connection, not cached.
+- Services have Roles in single namespaces and no ClusterRoles. An administrator is needed only to install the CRD and the namespaces.
+- Pods of one attempt can reach each other and nothing else. DNS is allowed for the whole namespace by the deployment.
+- Lab pods have no Kubernetes token, and root in a lab is an unprivileged user on the node.
+- relay-exec can run commands in every lab pod, so it is the most sensitive service.
+- The `environment` field of a lab is never sent to the frontend.
 
 ## Deployment
 
-Runs on an existing Kubernetes cluster; this repo does not create one (see [ADR 0001](adr/0001-deploy-to-an-existing-cluster.md)). Stateful components: Backend (PocketBase with a PVC). Stateless and horizontally scalable: Frontend, Relay, ContMgr.
+Rootenv runs on an existing Kubernetes cluster, see [ADR 0001](adr/0001-deploy-to-an-existing-cluster.md). The manifests do not follow this document yet, see the status in [ADR 0002](adr/0002-two-namespaces-and-shared-relay.md).
 
-Lab definitions live in the repo under `labs/` and are synced into PocketBase manually. Subdirectory = group; filename (no extension) = slug.
+- backend keeps its data on a PersistentVolume and runs as one replica.
+- relay-grader keeps state in memory and runs as one replica.
+- frontend and relay-exec can run as several replicas.

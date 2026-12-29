@@ -9,7 +9,7 @@ Rootenv provisions ephemeral lab environments on demand — each lab runs fully 
 ## What it does
 
 - Click a lab → get a fully provisioned environment in seconds
-- Each lab is fully isolated: dedicated namespace, network policies, resource quotas
+- Each lab is fully isolated: network policy, resource limits, user namespaces
 - Access via browser-based terminal — no local setup required
 - Labs are defined declaratively in YAML and loaded into the platform
 - Environments self-destruct after configurable TTL
@@ -20,11 +20,10 @@ Rootenv consists of the following services:
 
 - **frontend** — web UI for browsing labs and launching environments
 - **backend** — REST API and lab metadata store (PocketBase)
-- **attempt-controller** — creates `LabEnv` custom objects in Kubernetes when a lab is provisioned, then syncs their status back to the database
-- **labenv-operator** — watches `LabEnv` objects and reconciles the underlying Kubernetes resources (namespace, pods, network policies, etc.)
-- **relay-exec** — WebSocket-to-kubectl-exec bridge enabling browser-based terminal access to lab containers
-- **relay-authenticator** - lightweight middleware for authenficationg and authorizing relay access requests
-- **relay-grader** - automated task completion tracking
+- **attempt-controller** — creates `LabEnvironment` objects in Kubernetes when a lab is provisioned, then syncs their status back to the database
+- **labenv-operator** — watches `LabEnvironment` objects and creates the pods, Service and NetworkPolicy of each lab
+- **relay-exec** — browser terminal: checks the user's access, then connects the WebSocket to a lab container through `kubectl exec`; shared by all labs
+- **relay-grader** — tracks completed tasks from the terminal output
 
 See [docs/architecture.md](docs/architecture.md) for detailed design and trade-offs.
 
@@ -37,12 +36,13 @@ Frontend --REST--> Backend
 Backend[(Backend)] --> attempt-controller
 attempt-controller --> Kubernetes_API
 Kubernetes_API --> labenv-operator
-labenv-operator --reconcile--> Isolated_Namespace
-
-subgraph Isolated_Namespace
-direction TB
-relay-exec --k8s exec--> assets@{ shape: procs, label: "Lab Pods\n(assets)"}
+labenv-operator --reconcile--> assets
+relay-exec --k8s exec--> assets
+relay-exec --check access--> Backend
 relay-exec --terminal\noutput--> relay-grader
+
+subgraph rootenv-labs
+assets@{ shape: procs, label: "Lab Pods\n(assets)"}
 end
 
 Frontend --[WebSocket]\nterminal--> relay-exec
@@ -51,7 +51,7 @@ relay-grader --[WebSocket]\nassertion\nresults--> Frontend
 
 ## Tech stack
 
-- **Kubernetes** — orchestration and isolation primitives (namespaces, NetworkPolicies, RBAC, ResourceQuotas)
+- **Kubernetes** — orchestration and isolation primitives (NetworkPolicies, RBAC, user namespaces)
 - **Go** — all the services
 - **PocketBase** — `backend` (embedded DB + REST API)
 - **Vue.js** — `frontend` (JS)
@@ -61,7 +61,7 @@ relay-grader --[WebSocket]\nassertion\nresults--> Frontend
 
 Rootenv installs into a Kubernetes cluster you already have. This repository does not create one.
 
-> The deployment is being reworked, see [docs/adr](docs/adr/). The steps below describe the current manifests, which still need Traefik.
+> **The manifests do not produce a working system right now.** The services already follow [ADR 0002](docs/adr/0002-two-namespaces-and-shared-relay.md), but the deployment does not: it will be replaced by a Helm chart. The steps below describe the old manifests, which need Traefik.
 
 ### Cluster requirements
 

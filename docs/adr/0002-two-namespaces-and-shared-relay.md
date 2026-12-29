@@ -48,8 +48,8 @@ This may be needed if the platform opens to untrusted users. To keep the change 
 
 ## Implementation status
 
-- Done: the shared relay with its own access checks.
-- To do: the operator, the CRD and the deployment. The new relay does not work with the current operator, so they must be released together. `relay-authenticator` is removed in the same step.
+- Done: the shared relay with its own access checks, the namespaced CRD, the operator and `attempt-controller`. `relay-authenticator` is removed.
+- To do: the deployment. Until then the manifests in `deploy/` do not produce a working system: the shared relay, the `rootenv-labs` namespace and the new Roles are missing.
 
 ## To verify
 
