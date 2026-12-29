@@ -993,9 +993,9 @@ environment:
       protocols:
         - exec
       setup: |
-        # Заранее заготовленная пара ключей для пользователя lab
-        mkdir -p /home/lab/.ssh
-        cat > /home/lab/.ssh/id_ed25519 <<'EOF'
+        # Заранее заготовленная пара ключей обучаемого (терминал открывается под root)
+        mkdir -p /root/.ssh
+        cat > /root/.ssh/id_ed25519 <<'EOF'
         -----BEGIN OPENSSH PRIVATE KEY-----
         b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW
         QyNTUxOQAAACDww84xlmieaYrXWNRxDOLUS9MKmJTs/w+44chdN89isgAAAJjn7Li35+y4
@@ -1004,14 +1004,12 @@ environment:
         0wqYlOz/D7jhyF03z2KyAAAAD2xhYkB3b3Jrc3RhdGlvbgECAwQFBg==
         -----END OPENSSH PRIVATE KEY-----
         EOF
-        echo 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPDDzjGWaJ5pitdY1HEM4tRL0wqYlOz/D7jhyF03z2Ky lab@workstation' > /home/lab/.ssh/id_ed25519.pub
+        echo 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPDDzjGWaJ5pitdY1HEM4tRL0wqYlOz/D7jhyF03z2Ky lab@workstation' > /root/.ssh/id_ed25519.pub
         # Заранее заготовленная пара ключей для "нового сотрудника" из финального стейджа
         ssh-keygen -t ed25519 -f /tmp/newhire_id_ed25519 -N "" -C "newhire" -q
-        chown lab:lab /tmp/newhire_id_ed25519 /tmp/newhire_id_ed25519.pub
-        chown -R lab:lab /home/lab/.ssh
-        chmod 700 /home/lab/.ssh
-        chmod 600 /home/lab/.ssh/id_ed25519
-        chmod 644 /home/lab/.ssh/id_ed25519.pub
+        chmod 700 /root/.ssh
+        chmod 600 /root/.ssh/id_ed25519
+        chmod 644 /root/.ssh/id_ed25519.pub
     - name: ca-host
       image: ubuntu-sshd
       cpu: 100m
@@ -1020,9 +1018,8 @@ environment:
       protocols:
         - exec
       setup: |
-        # Каталог для CA-ключей, владелец lab — обучаемый сам нагенерит ключи
+        # Каталог для CA-ключей — обучаемый сам нагенерит ключи
         mkdir -p /etc/ssh-ca
-        chown lab:lab /etc/ssh-ca
     - name: bastion
       image: ubuntu-sshd
       cpu: 200m
@@ -1032,8 +1029,9 @@ environment:
         # Юзеры лабы
         useradd -m -s /bin/bash engineer
         useradd -m -s /bin/bash appuser
-        passwd -l engineer
-        passwd -l appuser
+        # Вход только по ключу; с "passwd -l" sshd без PAM отклоняет и ключи
+        usermod -p '*' engineer
+        usermod -p '*' appuser
         # Унаследованные authorized_keys для всех (это то "плохое" состояние,
         # которое обучаемый будет исправлять)
         PUBKEY='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPDDzjGWaJ5pitdY1HEM4tRL0wqYlOz/D7jhyF03z2Ky lab@workstation'
@@ -1056,7 +1054,7 @@ environment:
       disk: 1Gi
       setup: |
         useradd -m -s /bin/bash appuser
-        passwd -l appuser
+        usermod -p '*' appuser
         PUBKEY='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPDDzjGWaJ5pitdY1HEM4tRL0wqYlOz/D7jhyF03z2Ky lab@workstation'
         for u in root appuser; do
           home=$(getent passwd $u | cut -d: -f6)
