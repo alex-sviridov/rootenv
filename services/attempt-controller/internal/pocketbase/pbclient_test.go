@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -70,53 +69,6 @@ func TestNewPBClientAuthFailure(t *testing.T) {
 
 	if _, err := NewClient(ts.URL, "svc@x.local", "wrong", true); err == nil {
 		t.Error("expected error")
-	}
-}
-
-func TestGetReauthsOn401(t *testing.T) {
-	var authCalls int
-	var recordCalls int
-
-	mux := http.NewServeMux()
-	mux.HandleFunc("/api/collections/users/auth-with-password", func(w http.ResponseWriter, r *http.Request) {
-		authCalls++
-		token := fmt.Sprintf("tok%d", authCalls)
-		_ = json.NewEncoder(w).Encode(map[string]any{"token": token})
-	})
-	mux.HandleFunc("/api/collections/attempts/records/a1", func(w http.ResponseWriter, r *http.Request) {
-		recordCalls++
-		if r.Header.Get("Authorization") != "tok2" {
-			w.WriteHeader(http.StatusUnauthorized)
-			return
-		}
-		_ = json.NewEncoder(w).Encode(AttemptRecord{ID: "a1"})
-	})
-	ts := httptest.NewServer(mux)
-	defer ts.Close()
-
-	c, err := NewClient(ts.URL, "svc@x.local", "pass", true)
-	if err != nil {
-		t.Fatalf("NewClient: %v", err)
-	}
-	if c.token != "tok1" {
-		t.Fatalf("token = %q, want tok1", c.token)
-	}
-
-	rec, err := c.GetAttempt(context.Background(), "a1")
-	if err != nil {
-		t.Fatalf("GetAttempt: %v", err)
-	}
-	if rec.ID != "a1" {
-		t.Errorf("rec.ID = %q", rec.ID)
-	}
-	if c.token != "tok2" {
-		t.Errorf("token after reauth = %q, want tok2", c.token)
-	}
-	if authCalls != 2 {
-		t.Errorf("authCalls = %d, want 2", authCalls)
-	}
-	if recordCalls != 2 {
-		t.Errorf("recordCalls = %d, want 2", recordCalls)
 	}
 }
 
@@ -331,41 +283,5 @@ func TestToAttemptParsesExercises(t *testing.T) {
 	}
 	if len(a.Exercises) != 1 || a.Exercises[0].ID != "1.1" {
 		t.Errorf("Exercises = %+v", a.Exercises)
-	}
-}
-
-func TestPatchAttemptReauthsOn401(t *testing.T) {
-	var authCalls int
-	var patchCalls int
-	mux := http.NewServeMux()
-	mux.HandleFunc("/api/collections/users/auth-with-password", func(w http.ResponseWriter, r *http.Request) {
-		authCalls++
-		_ = json.NewEncoder(w).Encode(map[string]any{"token": fmt.Sprintf("tok%d", authCalls)})
-	})
-	mux.HandleFunc("/api/collections/attempts/records/a1", func(w http.ResponseWriter, r *http.Request) {
-		patchCalls++
-		if r.Header.Get("Authorization") != "tok2" {
-			w.WriteHeader(http.StatusUnauthorized)
-			return
-		}
-		w.WriteHeader(http.StatusOK)
-		_ = json.NewEncoder(w).Encode(map[string]any{"id": "a1"})
-	})
-	ts := httptest.NewServer(mux)
-	defer ts.Close()
-
-	c, err := NewClient(ts.URL, "svc@x.local", "pass", true)
-	if err != nil {
-		t.Fatalf("NewClient: %v", err)
-	}
-
-	if err := c.PatchAttempt(context.Background(), "a1", map[string]any{"current_state": "provisioned"}); err != nil {
-		t.Fatalf("PatchAttempt: %v", err)
-	}
-	if authCalls != 2 {
-		t.Errorf("authCalls = %d, want 2", authCalls)
-	}
-	if patchCalls != 2 {
-		t.Errorf("patchCalls = %d, want 2", patchCalls)
 	}
 }

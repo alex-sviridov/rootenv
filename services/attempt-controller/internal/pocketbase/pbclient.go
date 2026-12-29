@@ -31,13 +31,13 @@ type Client struct {
 }
 
 type AttemptRecord struct {
-	ID           string `json:"id"`
-	UserId       string `json:"user"`
-	UserName     string `json:"userName"`
-	Lab          string `json:"lab"`
-	LabName      string `json:"lab_name"`
-	CurrentState string `json:"current_state"`
-	DesiredState string `json:"desired_state"`
+	ID                 string `json:"id"`
+	UserId             string `json:"user"`
+	UserName           string `json:"userName"`
+	Lab                string `json:"lab"`
+	LabName            string `json:"lab_name"`
+	CurrentState       string `json:"current_state"`
+	DesiredState       string `json:"desired_state"`
 	ExpiresAt          string `json:"expires_at"`
 	DecommissionReason string `json:"-"` // not from PocketBase; set by the controller
 	Expand             struct {
@@ -89,16 +89,16 @@ func NewClient(baseURL, email, password string, tlsVerify bool) (*Client, error)
 		// indefinitely, and Client.Timeout would cut off the body read.
 		streamClient: &http.Client{Transport: transport},
 	}
-	if err := c.reauth(); err != nil {
+	if err := c.login(context.Background()); err != nil {
 		return nil, err
 	}
 	return c, nil
 }
 
-// reauth re-authenticates against PocketBase and stores the new token.
-func (c *Client) reauth() error {
+// login authenticates against PocketBase and stores the new token.
+func (c *Client) login(ctx context.Context) error {
 	body := fmt.Sprintf(`{"identity":%q,"password":%q}`, c.email, c.password)
-	req, err := http.NewRequest(http.MethodPost, c.baseURL+"/api/collections/users/auth-with-password", strings.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/api/collections/users/auth-with-password", strings.NewReader(body))
 	if err != nil {
 		return err
 	}
@@ -133,19 +133,14 @@ func (c *Client) currentToken() string {
 }
 
 func (c *Client) get(ctx context.Context, path string, out any) error {
-	resp, err := c.doGet(ctx, path)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+path, nil)
 	if err != nil {
 		return err
 	}
-	if resp.StatusCode == http.StatusUnauthorized {
-		_ = resp.Body.Close()
-		if err := c.reauth(); err != nil {
-			return fmt.Errorf("GET %s: reauth: %w", path, err)
-		}
-		resp, err = c.doGet(ctx, path)
-		if err != nil {
-			return err
-		}
+	req.Header.Set("Authorization", c.currentToken())
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode == http.StatusNotFound {
@@ -155,15 +150,6 @@ func (c *Client) get(ctx context.Context, path string, out any) error {
 		return fmt.Errorf("GET %s: status %d", path, resp.StatusCode)
 	}
 	return json.NewDecoder(resp.Body).Decode(out)
-}
-
-func (c *Client) doGet(ctx context.Context, path string) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+path, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Authorization", c.currentToken())
-	return c.httpClient.Do(req)
 }
 
 func (c *Client) ListActiveAttempts(ctx context.Context) ([]downstream.Attempt, error) {
@@ -202,38 +188,23 @@ func (c *Client) GetAttempt(ctx context.Context, id string) (AttemptRecord, erro
 // PatchAttempt sends a PATCH request to update fields on the given attempt record.
 // Only the keys present in patch are sent; omit a key to leave that field unchanged.
 func (c *Client) PatchAttempt(ctx context.Context, id string, patch map[string]any) error {
-	path := "/api/collections/attempts/records/" + id
-	resp, err := c.doPatch(ctx, path, patch)
+	body, err := json.Marshal(patch)
 	if err != nil {
 		return err
 	}
-	if resp.StatusCode == http.StatusUnauthorized {
-		_ = resp.Body.Close()
-		if err := c.reauth(); err != nil {
-			return fmt.Errorf("PATCH attempt %s: reauth: %w", id, err)
-		}
-		resp, err = c.doPatch(ctx, path, patch)
-		if err != nil {
-			return err
-		}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPatch, c.baseURL+"/api/collections/attempts/records/"+id, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", c.currentToken())
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("PATCH attempt %s: status %d", id, resp.StatusCode)
 	}
 	return nil
-}
-
-func (c *Client) doPatch(ctx context.Context, path string, body any) (*http.Response, error) {
-	b, err := json.Marshal(body)
-	if err != nil {
-		return nil, err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPatch, c.baseURL+path, bytes.NewReader(b))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", c.currentToken())
-	return c.httpClient.Do(req)
 }

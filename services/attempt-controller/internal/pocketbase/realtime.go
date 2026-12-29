@@ -17,14 +17,24 @@ type realtimeEvent struct {
 	Record AttemptRecord `json:"record"`
 }
 
-// RunAttemptSubscription calls SubscribeAttempts in a loop, reconnecting after
-// backoff whenever the connection fails, until ctx is cancelled. onConnect is
-// invoked after every successful (re)connection.
-func (c *Client) RunAttemptSubscription(ctx context.Context, handler func(action string, record AttemptRecord), onConnect func(ctx context.Context), backoff time.Duration) {
+// RunAttemptSubscription calls SubscribeAttempts in a loop until ctx is
+// cancelled, reconnecting after backoff whenever the connection fails. onConnect
+// is invoked after every successful (re)connection.
+//
+// Every connection is replaced after maxAge. PocketBase reports neither an expired
+// token nor a subscription that has lost its account: it answers as if to a guest
+// and sends no more events.
+func (c *Client) RunAttemptSubscription(ctx context.Context, handler func(action string, record AttemptRecord), onConnect func(ctx context.Context), maxAge, backoff time.Duration) {
 	for {
-		err := c.SubscribeAttempts(ctx, handler, onConnect)
+		connCtx, cancel := context.WithTimeout(ctx, maxAge)
+		err := c.SubscribeAttempts(connCtx, handler, func(context.Context) { onConnect(ctx) })
+		expired := connCtx.Err() != nil
+		cancel()
 		if ctx.Err() != nil {
 			return
+		}
+		if expired {
+			continue
 		}
 		if err != nil {
 			log.Printf("realtime subscription error: %v; reconnecting in %s", err, backoff)
@@ -37,11 +47,14 @@ func (c *Client) RunAttemptSubscription(ctx context.Context, handler func(action
 	}
 }
 
-// SubscribeAttempts opens a PocketBase realtime SSE connection and subscribes to
+// SubscribeAttempts logs in, opens a PocketBase realtime SSE connection and subscribes to
 // changes on the attempts collection, invoking handler for every create/update/delete
 // event until ctx is cancelled. onConnect is invoked once the subscription is
 // established.
 func (c *Client) SubscribeAttempts(ctx context.Context, handler func(action string, record AttemptRecord), onConnect func(ctx context.Context)) error {
+	if err := c.login(ctx); err != nil {
+		return err
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/api/realtime", nil)
 	if err != nil {
 		return err
@@ -92,43 +105,29 @@ func (c *Client) SubscribeAttempts(ctx context.Context, handler func(action stri
 }
 
 func (c *Client) subscribeRealtime(ctx context.Context, clientID string, subscriptions ...string) error {
-	resp, err := c.doSubscribeRealtime(ctx, clientID, subscriptions)
+	body, err := json.Marshal(map[string]any{
+		"clientId":      clientID,
+		"subscriptions": subscriptions,
+	})
 	if err != nil {
 		return err
 	}
-	if resp.StatusCode == http.StatusUnauthorized {
-		_ = resp.Body.Close()
-		if err := c.reauth(); err != nil {
-			return fmt.Errorf("POST /api/realtime: reauth: %w", err)
-		}
-		resp, err = c.doSubscribeRealtime(ctx, clientID, subscriptions)
-		if err != nil {
-			return err
-		}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/api/realtime", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", c.currentToken())
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNoContent {
 		return fmt.Errorf("POST /api/realtime: status %d", resp.StatusCode)
 	}
 	return nil
-}
-
-func (c *Client) doSubscribeRealtime(ctx context.Context, clientID string, subscriptions []string) (*http.Response, error) {
-	body, err := json.Marshal(map[string]any{
-		"clientId":      clientID,
-		"subscriptions": subscriptions,
-	})
-	if err != nil {
-		return nil, err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/api/realtime", bytes.NewReader(body))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", c.currentToken())
-
-	return c.httpClient.Do(req)
 }
 
 // readSSEEvent reads a single SSE frame (lines until a blank line) and returns
