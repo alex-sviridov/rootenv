@@ -6,31 +6,16 @@ build:
   local:
     push: false
     useDockerCLI: true
+    useBuildkit: true
   artifacts:
-    - image: backend
-      context: services/backend
-      docker:
-        dockerfile: Dockerfile
-      sync:
-        manual:
-          - src: 'pb_hooks/*.pb.js'
-            dest: '/app/pb_hooks'
-        hooks:
-          after:
-            - container:
-                command: ["sh", "-c", "kill -HUP 1"]
     - image: frontend
       context: services/frontend
-      docker:
-        dockerfile: Dockerfile
+    - image: backend
+      context: services/backend
     - image: labenv-operator
       context: services/labenv-operator
-      docker:
-        dockerfile: Dockerfile
     - image: attempt-controller
       context: services/attempt-controller
-      docker:
-        dockerfile: Dockerfile
     - image: relay-exec
       context: services/relay
       docker:
@@ -39,28 +24,37 @@ build:
       context: services/relay
       docker:
         dockerfile: grader/Dockerfile
+    - image: labs-sync
+      context: .
+      docker:
+        dockerfile: scripts/Dockerfile
     - image: ubuntu-sshd
       context: labs/images/ubuntu-sshd
-      docker:
-        dockerfile: Dockerfile
 deploy:
-  kubectl: {}
-manifests:
-  kustomize:
-    paths:
-    - deploy/overlays/dev
-resourceSelector:
-  allow:
-    - groupKind: "ConfigMap"
-      image: 
-        - ".data.ubuntu-sshd"
+  helm:
+    releases:
+      - name: rootenv
+        chartPath: deploy/chart
+        namespace: rootenv-infra
+        createNamespace: true
+        # Settings of your cluster, see deploy/chart/README.md
+        valuesFiles: [deploy/values.yaml]
+        setValues:
+          image.pullPolicy: IfNotPresent
+        setValueTemplates:
+          images.backend: "{{.IMAGE_FULLY_QUALIFIED_backend}}"
+          images.frontend: "{{.IMAGE_FULLY_QUALIFIED_frontend}}"
+          images.labenv-operator: "{{.IMAGE_FULLY_QUALIFIED_labenv_operator}}"
+          images.attempt-controller: "{{.IMAGE_FULLY_QUALIFIED_attempt_controller}}"
+          images.relay-exec: "{{.IMAGE_FULLY_QUALIFIED_relay_exec}}"
+          images.relay-grader: "{{.IMAGE_FULLY_QUALIFIED_relay_grader}}"
+          images.labs-sync: "{{.IMAGE_FULLY_QUALIFIED_labs_sync}}"
+          labs.images.ubuntu-sshd: "{{.IMAGE_FULLY_QUALIFIED_ubuntu_sshd}}"
 
 profiles:
   - name: sandbox
     build:
       local:
         push: true
-    manifests:
-      kustomize:
-        paths:
-          - deploy/overlays/sandbox 
+        useDockerCLI: true
+        useBuildkit: true

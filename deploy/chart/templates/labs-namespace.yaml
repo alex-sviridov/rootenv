@@ -1,0 +1,37 @@
+{{- include "rootenv.validate" . }}
+{{- if .Values.labs.createNamespace }}
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ .Values.labs.namespace }}
+  labels:
+    app.kubernetes.io/part-of: rootenv
+    pod-security.kubernetes.io/enforce: baseline
+{{- end }}
+---
+# Limits all running labs together. labenv-operator limits each lab.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: labs
+  namespace: {{ .Values.labs.namespace }}
+spec:
+  hard:
+    {{- toYaml .Values.labs.quota | nindent 4 }}
+---
+# Labs reach only DNS. labenv-operator adds a policy that lets the pods of one attempt talk
+# to each other.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: labs
+  namespace: {{ .Values.labs.namespace }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  egress:
+    - to:
+        {{- toYaml .Values.labs.dnsPeers | nindent 8 }}
+      ports:
+        - {port: 53, protocol: UDP}
+        - {port: 53, protocol: TCP}

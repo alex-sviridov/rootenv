@@ -50,7 +50,8 @@ func startOperator() client.Client {
 	GinkgoHelper()
 	Expect(k8sClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: labsNamespace}})).To(Succeed())
 
-	data, err := os.ReadFile(filepath.Join("..", "..", "config", "rbac", "role.yaml"))
+	data, err := os.ReadFile(filepath.Join(
+		"..", "..", "..", "..", "deploy", "chart", "files", "labenv-operator", "role.yaml"))
 	Expect(err).NotTo(HaveOccurred())
 	var role rbacv1.Role
 	Expect(yaml.UnmarshalStrict(data, &role)).To(Succeed())

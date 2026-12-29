@@ -1,0 +1,7 @@
+apiVersion: v2
+name: rootenv
+description: On-demand Linux labs in the browser
+type: application
+version: 0.1.0
+# User namespaces for lab pods and preStop sleep are enabled by default from this version.
+kubeVersion: ">=1.33.0-0"

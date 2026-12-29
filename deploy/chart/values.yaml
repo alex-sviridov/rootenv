@@ -1,0 +1,86 @@
+# Container images. An empty entry means <registry>/<name>:<tag>.
+image:
+  registry: ghcr.io/alex-sviridov/rootenv
+  tag: latest
+  pullPolicy: Always
+  pullSecrets: []        # names of Secrets in the release namespace; not used for lab images
+images:
+  frontend: ""
+  backend: ""
+  attempt-controller: ""
+  labenv-operator: ""
+  relay-exec: ""
+  relay-grader: ""
+  labs-sync: ""
+
+# Accounts that rootenv creates in PocketBase: the superuser and the service account of
+# attempt-controller. Passwords are generated on the first install and kept on upgrades.
+credentials:
+  # Name of your own Secret with the keys admin-email, admin-password, service-email and
+  # service-password. Required with tools that only render the chart, such as Argo CD.
+  existingSecret: ""
+  adminEmail: admin@rootenv.local
+  serviceEmail: attempt-controller@rootenv.local
+
+# HTTPRoute attached to a Gateway that already exists.
+route:
+  enabled: false
+  # Gateway to attach to, e.g. {name: public, namespace: gateway, sectionName: https}
+  parentRefs: []
+  hostnames: []
+  # Also publish the PocketBase dashboard under /_/
+  dashboard: false
+
+backend:
+  storage:
+    size: 1Gi
+    className: ""        # empty: the default StorageClass
+  resources:
+    requests: {cpu: 100m, memory: 128Mi}
+    limits: {memory: 256Mi}
+
+frontend:
+  replicas: 1
+  resources:
+    requests: {cpu: 10m, memory: 32Mi}
+    limits: {memory: 128Mi}
+
+controllers:             # attempt-controller and labenv-operator
+  resources:
+    requests: {cpu: 10m, memory: 64Mi}
+    limits: {memory: 256Mi}
+
+relay:
+  replicas: 2            # relay-exec only; relay-grader always runs as one replica
+  # How long terminals may stay open on an old pod after an update. Use the longest lab.
+  drainSeconds: 7200
+  resources:
+    requests: {cpu: 50m, memory: 64Mi}
+    limits: {memory: 256Mi}
+
+labs:
+  # Holds LabEnvironments and lab pods and nothing else. Must differ from the release namespace.
+  namespace: rootenv-labs
+  createNamespace: true
+  # Limits for all assets of one lab together
+  maxCPU: "2"
+  maxMemory: 4Gi
+  # Limits for all running labs together
+  quota:
+    pods: "50"
+    limits.cpu: "20"
+    limits.memory: 40Gi
+    limits.ephemeral-storage: 200Gi
+  # Lab image names used in labs/definitions. An empty value means <registry>/lab/<name>:<tag>.
+  images:
+    ubuntu-sshd: ""
+  # DNS servers that labs may reach, as NetworkPolicy peers
+  dnsPeers:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+      podSelector:
+        matchLabels:
+          k8s-app: kube-dns
+
+clusterDomain: cluster.local

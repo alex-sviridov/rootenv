@@ -3,7 +3,7 @@ ifneq (,$(wildcard ./.env))
     export
 endif
 
-.PHONY: check-context dev dev-polling sandbox sandbox-deploy bootstrap dbusers-init labs-sync labs-test
+.PHONY: check-context dev dev-polling sandbox labs-sync labs-test
 
 sandbox: export SKAFFOLD_DEFAULT_REPO = $(SANDBOX_REPO)
 
@@ -23,17 +23,7 @@ dev-polling: check-context
 sandbox: check-context
 	skaffold run -p sandbox --cache-artifacts=false
 
-sandbox-deploy: check-context
-	kubectl apply -k deploy/overlays/sandbox/
-
-bootstrap: check-context
-	kubectl wait --for=condition=Available deployment/backend -n rootenv-infra --timeout=90s
-	$(MAKE) dbusers-init
-	$(MAKE) labs-sync
-
-dbusers-init: check-context
-	python3 ./scripts/dbusers-init.py
-
+# Loads labs without a deploy. Needs scripts/.env.
 labs-sync:
 	python3 ./scripts/labs-sync.py labs/definitions/
 

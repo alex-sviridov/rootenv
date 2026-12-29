@@ -1,0 +1,13 @@
+{{- if .Values.route.enabled }}
+rootenv is published through Gateway {{ (first .Values.route.parentRefs).name }}{{ with .Values.route.hostnames }} at {{ join ", " . }}{{ end }}.
+{{- else }}
+rootenv is not published: route.enabled is false.
+{{- end }}
+{{- if not .Values.credentials.existingSecret }}
+
+PocketBase superuser {{ .Values.credentials.adminEmail }}, password:
+
+  kubectl -n {{ .Release.Namespace }} get secret rootenv-credentials -o jsonpath='{.data.admin-password}' | base64 -d
+{{- end }}
+
+Labs are loaded by the Job labs-sync-{{ .Release.Revision }}.

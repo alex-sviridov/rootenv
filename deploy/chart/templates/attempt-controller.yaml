@@ -1,0 +1,47 @@
+{{- $id := dict "root" . "name" "attempt-controller" }}
+{{- $rules := list (dict "apiGroups" (list "lab.rootenv.io") "resources" (list "labenvironments") "verbs" (list "get" "list" "watch" "create" "patch" "delete")) }}
+{{- include "rootenv.labsRole" (merge (dict "rules" $rules) $id) }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: attempt-controller
+  labels:
+    {{- include "rootenv.labels" $id | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: attempt-controller
+  template:
+    metadata:
+      labels:
+        {{- include "rootenv.labels" $id | nindent 8 }}
+    spec:
+      {{- include "rootenv.podSpec" (dict "root" . "user" 65532) | nindent 6 }}
+      serviceAccountName: attempt-controller
+      containers:
+        - name: attempt-controller
+          image: {{ include "rootenv.image" $id }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - name: ATTEMPT_CONTROLLER_BACKEND_URL
+              value: http://backend:8090
+            - name: ATTEMPT_CONTROLLER_LABS_NAMESPACE
+              value: {{ .Values.labs.namespace }}
+            {{- include "rootenv.credentialEnv" (dict "root" . "env" "ATTEMPT_CONTROLLER_BACKEND_USERNAME" "key" "service-email") | nindent 12 }}
+            {{- include "rootenv.credentialEnv" (dict "root" . "env" "ATTEMPT_CONTROLLER_BACKEND_PASSWORD" "key" "service-password") | nindent 12 }}
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 8081
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8081
+          securityContext:
+            {{- include "rootenv.containerSecurity" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.controllers.resources | nindent 12 }}

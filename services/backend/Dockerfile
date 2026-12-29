@@ -1,8 +1,9 @@
 FROM alpine:3.21
 
 ARG PB_VERSION=0.38.2
+ARG TARGETARCH
 
-ADD https://github.com/pocketbase/pocketbase/releases/download/v${PB_VERSION}/pocketbase_${PB_VERSION}_linux_amd64.zip /tmp/pb.zip
+ADD https://github.com/pocketbase/pocketbase/releases/download/v${PB_VERSION}/pocketbase_${PB_VERSION}_linux_${TARGETARCH}.zip /tmp/pb.zip
 RUN apk add --no-cache unzip ca-certificates && \
     unzip /tmp/pb.zip -d /app/ && \
     apk del unzip && \

@@ -1,0 +1,100 @@
+{{- $id := dict "root" . "name" "backend" }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: backend-data
+  labels:
+    {{- include "rootenv.labels" $id | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with .Values.backend.storage.className }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.backend.storage.size }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  labels:
+    {{- include "rootenv.labels" $id | nindent 4 }}
+spec:
+  replicas: 1
+  # Two PocketBase processes must never open the same database.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: backend
+  template:
+    metadata:
+      labels:
+        {{- include "rootenv.labels" $id | nindent 8 }}
+    spec:
+      {{- include "rootenv.podSpec" (dict "root" . "user" 10001) | nindent 6 }}
+      automountServiceAccountToken: false
+      initContainers:
+        # Creates the superuser, or sets its password to the one in the Secret.
+        - name: superuser
+          image: {{ include "rootenv.image" $id }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: [/app/pocketbase, superuser, upsert, $(ADMIN_EMAIL), $(ADMIN_PASSWORD)]
+          env:
+            {{- include "rootenv.credentialEnv" (dict "root" . "env" "ADMIN_EMAIL" "key" "admin-email") | nindent 12 }}
+            {{- include "rootenv.credentialEnv" (dict "root" . "env" "ADMIN_PASSWORD" "key" "admin-password") | nindent 12 }}
+          securityContext:
+            {{- include "rootenv.containerSecurity" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.backend.resources | nindent 12 }}
+          volumeMounts: &mounts
+            - name: data
+              mountPath: /app/pb_data
+      containers:
+        - name: backend
+          image: {{ include "rootenv.image" $id }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: [/app/pocketbase, serve, "--http=0.0.0.0:8090"]
+          ports:
+            - name: http
+              containerPort: 8090
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            initialDelaySeconds: 30
+            timeoutSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            # PocketBase writes new migrations next to its binary when a collection is edited.
+            readOnlyRootFilesystem: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            {{- toYaml .Values.backend.resources | nindent 12 }}
+          volumeMounts: *mounts
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: backend-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+  labels:
+    {{- include "rootenv.labels" $id | nindent 4 }}
+spec:
+  selector:
+    app: backend
+  ports:
+    - name: http
+      port: 8090
+      targetPort: http

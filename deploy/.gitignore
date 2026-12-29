@@ -1,1 +1,2 @@
-*secrets.yaml
+# Settings of your cluster
+/values.yaml
