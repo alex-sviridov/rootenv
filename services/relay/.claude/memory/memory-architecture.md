@@ -19,16 +19,14 @@ _Record non-obvious structural details, invariants, and design constraints here 
 
 **Critical invariant:** the WS-read goroutine calls `cancel()` on exit. This propagates WS disconnect to the exec context, causing a well-behaved `Execer` to return. Without this, a hanging pod process would keep the session alive until the HTTP server shut down.
 
-**Resize channel:** capacity 1; extra frames are dropped silently (last resize wins during a burst). This matches relay-ssh behavior.
+**Resize channel:** capacity 1; extra frames are dropped silently (last resize wins during a burst).
 
 **File layout:** `exec/backend.go` — `Execer` interface + `Backend.Serve`; `exec/kube.go` — `KubeExecer` (real k8s), `podExecURL`, `chanSizeQueue`.
 
-## relay-exec Forwarder goroutine model
+## Forwarder (relay-exec → relay-grader)
 
-`exec.Backend.Serve`'s existing stdout→WS goroutine gained one more call per chunk: `b.Forwarder.Send(assetName, buf[:n])`, right after the `conn.Write` to the browser. No new goroutine in `Serve` itself.
+One `Forwarder` and one TCP connection per terminal session, so a noisy terminal fills only its own queue (64 chunks). `Send` never blocks and drops when the queue is full; `Close` does not wait. Never make either of them block.
 
-`Forwarder` (in `exec/forwarder.go`) owns its own background goroutine (started in `NewForwarder`, only if `addr != ""`) that dials relay-grader's internal port, drains a buffered channel (cap 256) into the connection, and reconnects with exponential backoff (500ms → 10s cap) on any write/dial failure. `Send` is a non-blocking channel send with a `default: drop` case — this is the sole mechanism keeping relay-exec's hot path safe from grader unavailability.
+## relay-grader locking
 
-**Critical invariant:** `Forwarder.Send` must never be changed to a blocking send or to retry synchronously — doing so would let a stuck/slow relay-grader stall real terminal sessions.
-
-**`Close()` is synchronous:** it closes a `done` channel and then calls `wg.Wait()`, blocking until the background goroutine has actually exited (bounded by at most one in-flight `net.DialTimeout`, ~5s worst case). This is deliberate — callers relying on `Close()` for shutdown ordering get an accurate guarantee that the goroutine has stopped, not just that it's been signaled to stop. When `addr == ""` (no-op forwarder), `wg` was never incremented, so `Close()` returns immediately.
+`Backend.mu` guards only the map of attempts and their reference counts. Each `attempt` has its own lock, held during store and client writes. That is acceptable because it delays only that attempt. State is dropped when the last terminal and browser connection of an attempt closes, and is loaded again from the `LabEnvironment` on next use.

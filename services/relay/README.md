@@ -1,74 +1,86 @@
 # relay
 
-WebSocket-to-terminal relay service. Accepts connections from the browser, authenticates them, and proxies stdin/stdout to a lab environment. The frontend never touches the lab directly — relay is the only component that does.
+Connects the browser to lab environments over WebSocket. Two services share one codebase and serve all lab attempts:
 
-## Relay types
+- **relay-exec** opens a shell in a lab pod through the Kubernetes API. It keeps no state, so it can run in several replicas.
+- **relay-grader** checks exercises against live terminal output. It keeps state in memory, so it must run as **one replica**.
 
-### relay-exec
+See [ADR 0002](../../docs/adr/0002-two-namespaces-and-shared-relay.md) for the reasons behind this design.
 
-Per-environment sidecar deployed by the labenv operator alongside each lab environment. Connects to lab pods via `kubectl exec`.
+## Access checks
 
-- Auth via injected headers (`X-Attempt-Id`, `X-User-Id`) set by the operator — not the client
-- Scoped to a single attempt: `RELAY_MY_ATTEMPT_ID` and `RELAY_MY_NAMESPACE` are required at startup
-- TLS transport to the Kubernetes API is built once at startup and reused across sessions
-- No PocketBase dependency at runtime
+Every connection is checked before the WebSocket upgrade:
 
-**URL:** `/relay/exec/<attemptID>/<assetName>/`  
-**Healthz:** `/healthz`
+1. The attempt and asset names in the URL must match a strict pattern, because they become part of pod names and API paths.
+2. The `pb_auth` cookie must hold a valid PocketBase token.
+3. The attempt must belong to that user.
+4. The `Origin` must match the request's host or `RELAY_ALLOWED_ORIGINS`.
 
-### relay-grader
+There is no way to turn these checks off. One user can have up to 16 connections per replica.
 
-Per-environment sidecar that grades exercises for a lab attempt by matching each task's regex `template` against real terminal output. On connect, sends the current `{"<taskId>": bool, ...}` grade map for every task loaded from `tasks.json`, then pushes a fresh grade map to every connected client whenever any grade changes — the connection otherwise stays open and idle.
+| Status | Meaning |
+|---|---|
+| 400 | invalid attempt or asset name |
+| 401 | missing or invalid token |
+| 403 | attempt of another user, foreign origin, or an attempt this relay does not serve |
+| 429 | too many connections |
+| 502 | PocketBase is unavailable |
 
-- Same auth model as relay-exec: injected headers (`X-Attempt-Id`, `X-User-Id`), attempt-scoped (no `assetName`)
-- Tasks loaded once at startup from `RELAY_TASKS_FILE` (`[{id, type, template, asset}]`, `type` must be `"term"`; `asset` is optional — omitted means the task isn't asset-scoped and can be satisfied by any asset's output)
-- `RELAY_MY_NAMESPACE` and `RELAY_TASKS_FILE` required at startup; `RELAY_MY_ATTEMPT_ID`/`RELAY_MY_OWNER_ID` required unless `RELAY_SKIP_AUTH=true`
-- Grading input: relay-exec streams a copy of every terminal output chunk to relay-grader's internal port (`RELAY_GRADER_INTERNAL_PORT`, default `8081`) as newline-delimited JSON (`{"asset":"<name>","data":"<raw chunk>"}\n`) over a plain TCP connection scoped by NetworkPolicy — no auth on this link, since only relay-exec pods in the same namespace can reach the port. relay-grader reassembles each asset's stream, strips ANSI escapes, keeps a rolling 10-line buffer per asset, and re-runs each unsatisfied task's regex against the relevant buffer(s) whenever new lines arrive
-- Grades are sticky — once a task passes it stays passed for the life of the relay-grader process; a restart resets all grades to false (no persistence)
-- relay-exec forwarding is entirely optional and best-effort: if `RELAY_GRADER_ADDR` is unset on relay-exec, or relay-grader is down/unreachable/slow, terminal sessions are completely unaffected — chunks are simply dropped, never blocking or erroring the terminal path
+## relay-exec
 
-**URL:** `/relay/grade/<attemptID>/`  
-**Healthz:** `/healthz`
+**URL:** `/relay/exec/<attempt>/<asset>/`
 
-See [`docs/lab-grade.md`](../../docs/lab-grade.md) for the full grading design and exercise authoring format.
+Runs `/bin/sh` in the pod `a-<attempt>-<asset>`. The client sends terminal input as is, except for one control frame:
 
-## WebSocket protocol
+| First byte | Length | Meaning |
+|---|---|---|
+| `\x01` | 5 bytes | resize: columns, then rows, both uint16 little-endian |
 
-relay-exec uses the following framing convention for messages from the client:
+Output is also copied to relay-grader when `RELAY_GRADER_ADDR` is set. Copying never slows a terminal down: if relay-grader is slow or down, the copy is dropped.
 
-| First byte | Meaning        | Payload                                     |
-|------------|----------------|---------------------------------------------|
-| `\x01`     | Terminal resize | 4 bytes: cols (uint16 LE), rows (uint16 LE) |
-| `\x00`     | Token refresh  | `REFRESH\n<token>`                          |
-| anything else | stdin data  | Forwarded as-is                             |
+## relay-grader
 
-Resize frames are buffered (capacity 1). Bursts drop intermediate sizes — only the last resize in a burst applies.
+**URL:** `/relay/grade/<attempt>/`
 
-relay-grader doesn't use this framing — it sends a JSON grade map on connect and again whenever a grade changes, and otherwise stays idle (see relay-grader above).
+Sends a JSON map of all exercises, `{"1.1": true, "1.2": false}`, on connect and after every change. Tasks come from `spec.exercises` of the attempt's `LabEnvironment`. Passed ones are saved to `status.passedExercises`, so they survive a restart. See [docs/lab-grade.md](../../docs/lab-grade.md).
+
+relay-exec sends output to a second port, one TCP connection per terminal: a JSON line `{"attempt":"...","asset":"..."}`, then raw bytes. **This port has no authentication. A NetworkPolicy must allow only relay-exec to reach it.**
+
+## Configuration
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `RELAY_POCKETBASE_URL` | required | PocketBase base URL |
+| `RELAY_LABS_NAMESPACE` | required | namespace with lab pods and `LabEnvironment` objects |
+| `RELAY_LISTEN_PORT` | `8080` | HTTP port, also serves `/healthz` |
+| `RELAY_DRAIN_TIMEOUT` | `30s` | how long open sessions may continue after SIGTERM |
+| `RELAY_ALLOWED_ORIGINS` | empty | extra allowed origins, comma-separated |
+| `RELAY_ATTEMPT_ID` | empty | serve only this attempt |
+| `RELAY_GRADER_ADDR` | empty | relay-exec: `host:port` of relay-grader |
+| `RELAY_GRADER_INTERNAL_PORT` | `8081` | relay-grader: port for terminal output |
+| `LOG_LEVEL` | `info` | `debug` for verbose logs |
+
+`terminationGracePeriodSeconds` must be longer than `RELAY_DRAIN_TIMEOUT`. For relay-exec, set the timeout to the longest lab. For relay-grader, set it to `0s`: browsers reconnect by themselves.
+
+## Kubernetes permissions
+
+In the labs namespace only:
+
+- relay-exec: `create` on `pods/exec`
+- relay-grader: `get` on `labenvironments`, `patch` on `labenvironments/status`
 
 ## Structure
 
 ```
-relay/
-  pkg/
-    pbclient/     # Thin PocketBase HTTP client (no SDK dependency)
-    relaybase/    # Shared: WebSocket handler, auth, connection limiter, healthz, backoff reconnector
-  exec/           # kubectl exec backend (Backend, KubeExecer, URL builder, Forwarder to relay-grader)
-  ssh/            # SSH relay handler, proxy, key decrypt, Prometheus metrics
-  grader/         # task loading (LoadTasks), grading Backend (regex matching, sticky grades, broadcast), internal NDJSON listener
-  cmd/
-    relay-exec/   # relay-exec binary
-    relay-grader/ # relay-grader binary
+cmd/            entry points of both services
+exec/           kubectl exec backend and the copy of output to relay-grader
+grader/         task loading, matching and saving
+pkg/pbclient/   access check against PocketBase
+pkg/relaybase/  connection handling, configuration, graceful shutdown
 ```
 
-## Running locally
+## Tests
 
 ```sh
-# build all binaries
-go build ./cmd/...
-
-# run tests
-go test ./...
+go test -race ./...
 ```
-
-Each binary reads configuration from environment variables. See `loadConfig()` in the respective `cmd/*/main.go` for the full list. All binaries support `LOG_LEVEL=debug` for verbose output.

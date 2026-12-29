@@ -25,7 +25,7 @@ type recordingExecer struct {
 
 func (e *recordingExecer) Exec(ctx context.Context, namespace, podName string, stdin io.Reader, stdout, stderr io.Writer, resize <-chan remotecommand.TerminalSize) error {
 	// Drain stdin and resize in background — don't block on either.
-	go io.Copy(io.Discard, stdin)  //nolint
+	go io.Copy(io.Discard, stdin) //nolint
 	go func() {
 		for sz := range resize {
 			e.resizes = append(e.resizes, sz)
@@ -44,7 +44,7 @@ func newTestBackend(ex relayexec.Execer) (*relayexec.Backend, *httptest.Server) 
 		if err != nil {
 			return
 		}
-		_ = b.Serve(r.Context(), conn, "pod", "usr")
+		_ = b.Serve(r.Context(), conn, testSession)
 	}))
 	return b, srv
 }
@@ -69,7 +69,7 @@ func TestBackend_exec_error_propagated(t *testing.T) {
 	b := &relayexec.Backend{Namespace: "ns", Execer: ex}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		conn, _ := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
-		done <- b.Serve(r.Context(), conn, "pod", "usr")
+		done <- b.Serve(r.Context(), conn, testSession)
 	}))
 	defer srv.Close()
 
@@ -156,7 +156,7 @@ func TestBackend_resize_decoded(t *testing.T) {
 // full, subsequent resize frames are dropped rather than blocking.
 func TestBackend_resize_burst_drops_extra(t *testing.T) {
 	// slowExecer never reads from resize until unblocked, so the channel fills.
-	slow := &slowResizeExecer{unblock: make(chan struct{})}
+	slow := &slowResizeExecer{unblock: make(chan struct{}), done: make(chan struct{})}
 	_, srv := newTestBackend(slow)
 	defer srv.Close()
 
@@ -262,7 +262,7 @@ func TestBackend_ws_disconnect_unblocks_serve(t *testing.T) {
 	done := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		conn, _ := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
-		b.Serve(r.Context(), conn, "pod", "usr") //nolint
+		b.Serve(r.Context(), conn, testSession) //nolint
 		close(done)
 	}))
 	defer srv.Close()
@@ -332,7 +332,6 @@ type slowResizeExecer struct {
 }
 
 func (e *slowResizeExecer) Exec(ctx context.Context, _, _ string, stdin io.Reader, _, _ io.Writer, resize <-chan remotecommand.TerminalSize) error {
-	e.done = make(chan struct{})
 	defer close(e.done)
 	go io.Copy(io.Discard, stdin) //nolint
 	select {

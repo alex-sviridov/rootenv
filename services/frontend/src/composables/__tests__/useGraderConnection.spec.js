@@ -89,14 +89,6 @@ describe('useGraderConnection', () => {
     }
   })
 
-  it('sends the token as the first message on open', () => {
-    const { connect } = useGraderConnection('atm_123')
-    connect()
-    MockWebSocket.lastInstance.onopen()
-
-    expect(MockWebSocket.lastInstance.sent).toEqual([mockToken])
-  })
-
   it('populates grades from a JSON message', () => {
     const { connect, grades } = useGraderConnection('atm_123')
     connect()

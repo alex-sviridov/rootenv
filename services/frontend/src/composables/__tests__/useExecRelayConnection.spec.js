@@ -142,13 +142,13 @@ describe('useExecRelayConnection', () => {
     unmount()
   })
 
-  it('sends only the token as first message on open (no secret)', async () => {
+  it('sends nothing on open, so the token never reaches the shell', async () => {
     const { unmount } = withSetup(() => useExecRelayConnection('atm_123', 'workstation'))
     await flushPromises()
 
     MockWebSocket.lastInstance.onopen()
 
-    expect(MockWebSocket.lastInstance.sent).toEqual([mockToken])
+    expect(MockWebSocket.lastInstance.sent).toEqual([])
     unmount()
   })
 

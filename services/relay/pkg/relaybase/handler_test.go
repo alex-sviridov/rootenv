@@ -1,241 +1,207 @@
-package relaybase_test
+package relaybase
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
-	"github.com/alexsviridov/linuxlab/relay/pkg/relaybase"
+	"github.com/alexsviridov/linuxlab/relay/pkg/pbclient"
 	"github.com/coder/websocket"
 )
 
-type fakeBackend struct {
-	mu        sync.Mutex
-	called    bool
-	assetName string
-	userID    string
+// echoBackend reports each session and then holds the connection open.
+type echoBackend struct {
+	sessions chan Session
+	err      error
+	ended    chan struct{}
 }
 
-func (f *fakeBackend) Serve(ctx context.Context, conn *websocket.Conn, assetName, userID string) error {
-	f.mu.Lock()
-	f.called = true
-	f.assetName = assetName
-	f.userID = userID
-	f.mu.Unlock()
-	return nil
+func newEchoBackend() *echoBackend {
+	return &echoBackend{sessions: make(chan Session, 10), ended: make(chan struct{}, 10)}
 }
 
-func (f *fakeBackend) wasCalled() bool {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.called
-}
-
-// newTestServer mounts the handler on a real ServeMux so PathValue is populated.
-func newTestServer(h *relaybase.Handler, extraHeaders map[string]string) *httptest.Server {
-	mux := http.NewServeMux()
-	mux.Handle("/relay/exec/{attemptID}/{assetName}/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		for k, v := range extraHeaders {
-			r.Header.Set(k, v)
+func (b *echoBackend) Serve(ctx context.Context, conn *websocket.Conn, s Session) error {
+	b.sessions <- s
+	if b.err != nil {
+		return b.err
+	}
+	for {
+		if _, _, err := conn.Read(ctx); err != nil {
+			b.ended <- struct{}{}
+			return nil
 		}
-		h.ServeHTTP(w, r)
-	}))
-	return httptest.NewServer(mux)
+	}
 }
 
-func dialWS(t *testing.T, srv *httptest.Server) *websocket.Conn {
+// fakeAuth knows one user, "user1" with token "good", who owns attempt1.
+type fakeAuth struct{}
+
+func (fakeAuth) Authorize(_ context.Context, token, attemptID string) (string, error) {
+	switch {
+	case token == "outage":
+		return "", errors.New("pocketbase is down")
+	case token != "good":
+		return "", pbclient.ErrUnauthorized
+	case attemptID != "attempt1":
+		return "", pbclient.ErrForbidden
+	}
+	return "user1", nil
+}
+
+func newServer(t *testing.T, h *Handler) string {
+	t.Helper()
+	h.Authorizer = fakeAuth{}
+	if h.Limiter == nil {
+		h.Limiter = NewConnLimiter(10)
+	}
+	mux := http.NewServeMux()
+	mux.Handle("/relay/exec/{attempt}/{asset}/{$}", h)
+	mux.Handle("/relay/grade/{attempt}/{$}", h)
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
+
+func dial(t *testing.T, url, token string, header http.Header) (*websocket.Conn, int) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	t.Cleanup(cancel)
-	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+"/relay/exec/atm_123/workstation/", nil)
-	if err != nil {
-		t.Fatalf("dial failed: %v", err)
+	defer cancel()
+	if header == nil {
+		header = http.Header{}
 	}
-	return conn
+	if token != "" {
+		header.Set("Cookie", "pb_auth="+token)
+	}
+	conn, resp, err := websocket.Dial(ctx, url, &websocket.DialOptions{HTTPHeader: header})
+	if resp == nil {
+		t.Fatalf("dial %s: %v", url, err)
+	}
+	if err == nil {
+		t.Cleanup(func() { _ = conn.CloseNow() })
+	}
+	return conn, resp.StatusCode
 }
 
-func makeHandler(fb *fakeBackend, attemptID, ownerID string, authTimeout time.Duration) *relaybase.Handler {
-	return &relaybase.Handler{
-		Backend:     fb,
-		Limiter:     relaybase.NewConnLimiter(10),
-		AttemptID:   attemptID,
-		OwnerID:     ownerID,
-		AuthTimeout: authTimeout,
+func TestHandler_passes_session_to_backend(t *testing.T) {
+	b := newEchoBackend()
+	url := newServer(t, &Handler{Backend: b})
+
+	dial(t, url+"/relay/exec/attempt1/server-0/", "good", nil)
+	if got, want := <-b.sessions, (Session{UserID: "user1", AttemptID: "attempt1", Asset: "server-0"}); got != want {
+		t.Errorf("session = %+v, want %+v", got, want)
 	}
-}
-
-func TestHandler_success(t *testing.T) {
-	fb := &fakeBackend{}
-	h := makeHandler(fb, "atm_123", "usr_abc", 2*time.Second)
-	srv := newTestServer(h, map[string]string{
-		"X-Attempt-Id": "atm_123",
-		"X-User-Id":    "usr_abc",
-	})
-	defer srv.Close()
-
-	conn := dialWS(t, srv)
-	defer func() { _ = conn.CloseNow() }()
-
-	if err := conn.Write(context.Background(), websocket.MessageText, []byte("sometoken")); err != nil {
-		t.Fatalf("write failed: %v", err)
-	}
-
-	time.Sleep(100 * time.Millisecond)
-	if !fb.wasCalled() {
-		t.Error("Backend.Serve was not called")
-	}
-	fb.mu.Lock()
-	if fb.assetName != "workstation" {
-		t.Errorf("assetName: got %q, want %q", fb.assetName, "workstation")
-	}
-	if fb.userID != "usr_abc" {
-		t.Errorf("userID: got %q, want %q", fb.userID, "usr_abc")
-	}
-	fb.mu.Unlock()
-}
-
-func TestHandler_wrong_attempt_id(t *testing.T) {
-	fb := &fakeBackend{}
-	h := makeHandler(fb, "atm_123", "usr_abc", 2*time.Second)
-	srv := newTestServer(h, map[string]string{
-		"X-Attempt-Id": "atm_WRONG",
-		"X-User-Id":    "usr_abc",
-	})
-	defer srv.Close()
-
-	conn := dialWS(t, srv)
-	defer func() { _ = conn.CloseNow() }()
-	_ = conn.Write(context.Background(), websocket.MessageText, []byte("tok"))
-	time.Sleep(100 * time.Millisecond)
-	if fb.wasCalled() {
-		t.Error("Backend.Serve should not have been called")
+	dial(t, url+"/relay/grade/attempt1/", "good", nil)
+	if got, want := <-b.sessions, (Session{UserID: "user1", AttemptID: "attempt1"}); got != want {
+		t.Errorf("session = %+v, want %+v", got, want)
 	}
 }
 
-func TestHandler_missing_user_id(t *testing.T) {
-	fb := &fakeBackend{}
-	h := makeHandler(fb, "atm_123", "usr_abc", 2*time.Second)
-	srv := newTestServer(h, map[string]string{
-		"X-Attempt-Id": "atm_123",
-	})
-	defer srv.Close()
-
-	conn := dialWS(t, srv)
-	defer func() { _ = conn.CloseNow() }()
-	_ = conn.Write(context.Background(), websocket.MessageText, []byte("tok"))
-	time.Sleep(100 * time.Millisecond)
-	if fb.wasCalled() {
-		t.Error("Backend.Serve should not have been called")
+func TestHandler_refuses_before_upgrade(t *testing.T) {
+	tests := []struct {
+		name, path, token string
+		header            http.Header
+		want              int
+	}{
+		{"no cookie", "/relay/exec/attempt1/main/", "", nil, 401},
+		{"bad token", "/relay/exec/attempt1/main/", "bad", nil, 401},
+		{"someone else's attempt", "/relay/exec/attempt2/main/", "good", nil, 403},
+		{"spoofed identity headers", "/relay/exec/attempt1/main/", "", http.Header{"X-User-Id": {"user1"}, "X-Attempt-Id": {"attempt1"}}, 401},
+		{"pocketbase outage", "/relay/exec/attempt1/main/", "outage", nil, 502},
+		{"foreign origin", "/relay/exec/attempt1/main/", "good", http.Header{"Origin": {"https://evil.example"}}, 403},
+		{"path traversal to another pod", "/relay/exec/attempt1/x%2F..%2Fa-attempt2-main/", "good", nil, 400},
+		{"query in asset", "/relay/exec/attempt1/main%3Fcontainer=x/", "good", nil, 400},
+		{"uppercase asset", "/relay/exec/attempt1/Main/", "good", nil, 400},
+		{"trailing newline in asset", "/relay/exec/attempt1/main%0A/", "good", nil, 400},
+		{"hyphen in attempt", "/relay/exec/attempt1-x/main/", "good", nil, 400},
+		{"dots as attempt", "/relay/grade/%2E%2E%2Fx/", "good", nil, 400},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			b := newEchoBackend()
+			_, status := dial(t, newServer(t, &Handler{Backend: b})+tc.path, tc.token, tc.header)
+			if status != tc.want {
+				t.Errorf("status = %d, want %d", status, tc.want)
+			}
+			if len(b.sessions) != 0 {
+				t.Error("backend was called for a refused request")
+			}
+		})
 	}
 }
 
-func TestHandler_auth_timeout(t *testing.T) {
-	fb := &fakeBackend{}
-	h := makeHandler(fb, "atm_123", "usr_abc", 50*time.Millisecond)
-	srv := newTestServer(h, map[string]string{
-		"X-Attempt-Id": "atm_123",
-		"X-User-Id":    "usr_abc",
-	})
-	defer srv.Close()
-
-	conn := dialWS(t, srv)
-	defer func() { _ = conn.CloseNow() }()
-	// send nothing — should time out
-	time.Sleep(200 * time.Millisecond)
-	if fb.wasCalled() {
-		t.Error("Backend.Serve should not have been called on timeout")
+func TestHandler_allows_configured_origin(t *testing.T) {
+	url := newServer(t, &Handler{Backend: newEchoBackend(), AllowedOrigins: []string{"dev.example"}})
+	_, status := dial(t, url+"/relay/exec/attempt1/main/", "good", http.Header{"Origin": {"https://dev.example"}})
+	if status != http.StatusSwitchingProtocols {
+		t.Errorf("status = %d, want 101", status)
 	}
 }
 
-func TestHandler_skip_auth_calls_backend(t *testing.T) {
-	fb := &fakeBackend{}
-	h := &relaybase.Handler{
-		Backend:     fb,
-		Limiter:     relaybase.NewConnLimiter(10),
-		SkipAuth:    true,
-		AuthTimeout: 2 * time.Second,
+func TestHandler_only_attempt(t *testing.T) {
+	url := newServer(t, &Handler{Backend: newEchoBackend(), OnlyAttempt: "attempt9"})
+	if _, status := dial(t, url+"/relay/exec/attempt1/main/", "good", nil); status != http.StatusForbidden {
+		t.Errorf("status = %d, want 403 for an attempt served by another relay", status)
 	}
-	srv := newTestServer(h, nil)
-	defer srv.Close()
-
-	conn := dialWS(t, srv)
-	defer func() { _ = conn.CloseNow() }()
-
-	if err := conn.Write(context.Background(), websocket.MessageText, []byte("tok")); err != nil {
-		t.Fatalf("write failed: %v", err)
+	url = newServer(t, &Handler{Backend: newEchoBackend(), OnlyAttempt: "attempt1"})
+	if _, status := dial(t, url+"/relay/exec/attempt1/main/", "good", nil); status != http.StatusSwitchingProtocols {
+		t.Errorf("status = %d, want 101", status)
 	}
-
-	time.Sleep(100 * time.Millisecond)
-	if !fb.wasCalled() {
-		t.Error("Backend.Serve was not called with SkipAuth=true")
-	}
-	fb.mu.Lock()
-	if fb.userID != "anonymous" {
-		t.Errorf("userID: got %q, want %q", fb.userID, "anonymous")
-	}
-	fb.mu.Unlock()
 }
 
-func TestHandler_no_asset_name_in_route(t *testing.T) {
-	fb := &fakeBackend{}
-	h := makeHandler(fb, "atm_123", "usr_abc", 2*time.Second)
+func TestHandler_limits_connections_and_frees_slots(t *testing.T) {
+	b := newEchoBackend()
+	h := &Handler{Backend: b, Limiter: NewConnLimiter(1)}
+	url := newServer(t, h) + "/relay/exec/attempt1/main/"
 
-	mux := http.NewServeMux()
-	mux.Handle("/relay/grade/{attemptID}/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r.Header.Set("X-Attempt-Id", "atm_123")
-		r.Header.Set("X-User-Id", "usr_abc")
-		h.ServeHTTP(w, r)
-	}))
-	srv := httptest.NewServer(mux)
-	defer srv.Close()
+	first, _ := dial(t, url, "good", nil)
+	if _, status := dial(t, url, "good", nil); status != http.StatusTooManyRequests {
+		t.Errorf("status = %d, want 429", status)
+	}
+	_ = first.CloseNow()
+	h.active.Wait()
+	if _, status := dial(t, url, "good", nil); status != http.StatusSwitchingProtocols {
+		t.Errorf("status after release = %d, want 101", status)
+	}
+}
+
+func TestHandler_reports_failed_session(t *testing.T) {
+	b := newEchoBackend()
+	b.err = errors.New("no such pod: internal details")
+	conn, _ := dial(t, newServer(t, &Handler{Backend: b})+"/relay/exec/attempt1/main/", "good", nil)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+"/relay/grade/atm_123/", nil)
-	if err != nil {
-		t.Fatalf("dial failed: %v", err)
+	_, _, err := conn.Read(ctx)
+	if got := websocket.CloseStatus(err); got != websocket.StatusInternalError {
+		t.Errorf("close status = %v, want %v", got, websocket.StatusInternalError)
 	}
-	defer func() { _ = conn.CloseNow() }()
-
-	if err := conn.Write(context.Background(), websocket.MessageText, []byte("sometoken")); err != nil {
-		t.Fatalf("write failed: %v", err)
+	if err != nil && strings.Contains(err.Error(), "internal details") {
+		t.Errorf("internal error leaked to the client: %v", err)
 	}
-
-	time.Sleep(100 * time.Millisecond)
-	if !fb.wasCalled() {
-		t.Error("Backend.Serve was not called")
-	}
-	fb.mu.Lock()
-	if fb.assetName != "" {
-		t.Errorf("assetName: got %q, want empty string", fb.assetName)
-	}
-	fb.mu.Unlock()
 }
 
-func TestHandler_skip_auth_ignores_wrong_attempt_id(t *testing.T) {
-	fb := &fakeBackend{}
-	h := &relaybase.Handler{
-		Backend:     fb,
-		Limiter:     relaybase.NewConnLimiter(10),
-		AttemptID:   "atm_123",
-		SkipAuth:    true,
-		AuthTimeout: 2 * time.Second,
-	}
-	srv := newTestServer(h, map[string]string{
-		"X-Attempt-Id": "atm_WRONG",
-	})
-	defer srv.Close()
+func TestHandler_pings(t *testing.T) {
+	b := newEchoBackend()
+	url := newServer(t, &Handler{Backend: b, PingInterval: 50 * time.Millisecond}) + "/relay/exec/attempt1/main/"
 
-	conn := dialWS(t, srv)
-	defer func() { _ = conn.CloseNow() }()
-	
-	_ = conn.Write(context.Background(), websocket.MessageText, []byte("tok"))
-	time.Sleep(100 * time.Millisecond)
-	if !fb.wasCalled() {
-		t.Error("Backend.Serve should still be called when SkipAuth=true")
+	alive, _ := dial(t, url, "good", nil)
+	alive.CloseRead(context.Background()) // reads, and so answers pings
+	select {
+	case <-b.ended:
+		t.Fatal("a client that answers pings was disconnected")
+	case <-time.After(300 * time.Millisecond):
+	}
+	_ = alive.CloseNow()
+	<-b.ended
+
+	dial(t, url, "good", nil) // never reads, so never answers
+	select {
+	case <-b.ended:
+	case <-time.After(2 * time.Second):
+		t.Fatal("a client that does not answer pings was kept")
 	}
 }

@@ -1,115 +1,165 @@
+// Package relaybase holds what relay-exec and relay-grader share: access
+// checks, connection handling, configuration and graceful shutdown.
 package relaybase
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
-	"strings"
+	"regexp"
 	"sync"
 	"time"
 
+	"github.com/alexsviridov/linuxlab/relay/pkg/pbclient"
 	"github.com/coder/websocket"
 )
 
-// Backend is implemented by each relay type (exec, http, etc.).
-// Called after the generic handler completes auth; responsible for the actual proxy.
-type Backend interface {
-	Serve(ctx context.Context, conn *websocket.Conn, assetName, userID string) error
+const (
+	authCookie          = "pb_auth"
+	defaultPingInterval = 30 * time.Second
+)
+
+// Both values become part of Kubernetes object names and API paths. Attempt
+// IDs must not contain hyphens: in "a-<attempt>-<asset>" the first hyphen after
+// the ID is what separates one attempt's pods from another's.
+var (
+	attemptIDPattern = regexp.MustCompile(`^[a-z0-9]{1,40}$`)
+	assetPattern     = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`)
+)
+
+// ValidAttemptID reports whether id is safe to use in names and paths.
+func ValidAttemptID(id string) bool { return attemptIDPattern.MatchString(id) }
+
+// Session identifies an authorized connection.
+type Session struct {
+	UserID    string
+	AttemptID string
+	Asset     string // empty for routes without an {asset} segment
 }
 
-// Handler is a generic HTTP handler for relay types that receive auth via injected headers.
-// It accepts a WebSocket upgrade, reads the first message (token placeholder, discarded),
-// validates X-Attempt-Id and X-User-Id headers, acquires a connection slot, then calls Backend.
+// Backend does the relay-specific work for an authorized connection. Serve must
+// keep reading from conn, otherwise pings are not answered.
+type Backend interface {
+	Serve(ctx context.Context, conn *websocket.Conn, s Session) error
+}
+
+// Authorizer returns the user behind the token if they own the attempt.
+type Authorizer interface {
+	Authorize(ctx context.Context, token, attemptID string) (userID string, err error)
+}
+
+// Handler authorizes a request before upgrading it to a WebSocket, then hands
+// the connection to Backend.
 type Handler struct {
 	Backend        Backend
+	Authorizer     Authorizer
 	Limiter        *ConnLimiter
-	AttemptID      string        // MY_ATTEMPT_ID — set from env at startup
-	OwnerID        string        // MY_OWNER_ID — set from env at startup
-	SkipAuth       bool          // when true, skip X-Attempt-Id and X-User-Id checks
-	AllowedOrigins []string
-	AuthTimeout    time.Duration // how long to wait for first WS message; defaults to 10s
-	WG             *sync.WaitGroup
+	OnlyAttempt    string        // if set, all other attempts are refused
+	AllowedOrigins []string      // extra origins; the request's own host is always allowed
+	PingInterval   time.Duration // defaults to 30s
+
+	active sync.WaitGroup
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	assetName := strings.Trim(r.PathValue("assetName"), "/")
+	h.active.Add(1)
+	defer h.active.Done()
 
-	log := slog.With("remote", r.RemoteAddr)
-	if assetName != "" {
-		log = log.With("asset", assetName)
+	s := Session{AttemptID: r.PathValue("attempt"), Asset: r.PathValue("asset")}
+	if !ValidAttemptID(s.AttemptID) || (s.Asset != "" && !assetPattern.MatchString(s.Asset)) {
+		http.Error(w, "invalid attempt or asset", http.StatusBadRequest)
+		return
+	}
+	log := slog.With("attempt_id", s.AttemptID, "asset", s.Asset)
+
+	if h.OnlyAttempt != "" && s.AttemptID != h.OnlyAttempt {
+		log.Warn("attempt is not served by this relay")
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
 	}
 
-	acceptOpts := &websocket.AcceptOptions{}
-	if len(h.AllowedOrigins) > 0 {
-		acceptOpts.OriginPatterns = h.AllowedOrigins
-	} else {
-		acceptOpts.InsecureSkipVerify = true
+	userID, status := h.authorize(r, s.AttemptID, log)
+	if status != http.StatusOK {
+		http.Error(w, http.StatusText(status), status)
+		return
 	}
-	conn, err := websocket.Accept(w, r, acceptOpts)
+	s.UserID = userID
+	log = log.With("user_id", s.UserID)
+
+	if !h.Limiter.Acquire(s.UserID) {
+		log.Warn("connection limit exceeded")
+		http.Error(w, "too many connections", http.StatusTooManyRequests)
+		return
+	}
+	defer h.Limiter.Release(s.UserID)
+
+	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: h.AllowedOrigins})
 	if err != nil {
 		log.Warn("ws accept failed", "err", err)
 		return
 	}
+	defer func() { _ = conn.CloseNow() }()
 
-	authTimeout := h.AuthTimeout
-	if authTimeout == 0 {
-		authTimeout = 10 * time.Second
-	}
-	authCtx, authCancel := context.WithTimeout(r.Context(), authTimeout)
-	_, _, err = conn.Read(authCtx)
-	authCancel()
-	if err != nil {
-		log.Warn("auth failed: no first message received", "err", err)
-		_ = conn.Close(websocket.StatusPolicyViolation, "unauthorized")
-		return
-	}
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	go h.keepAlive(ctx, cancel, conn)
 
-	userID := r.Header.Get("X-User-Id")
-	attemptID := r.Header.Get("X-Attempt-Id")
-	if h.SkipAuth {
-		if userID == "" {
-			userID = "anonymous"
-		}
-		if attemptID == "" {
-			attemptID = "anonymous"
-		}
-	} else {
-		if attemptID != h.AttemptID {
-			log.Warn("security: X-Attempt-Id mismatch", "got", attemptID, "want", h.AttemptID)
-			_ = conn.Close(websocket.StatusPolicyViolation, "unauthorized")
-			return
-		}
-		if userID != h.OwnerID {
-			log.Warn("security: X-User-Id mismatch", "got", userID, "want", h.OwnerID)
-			_ = conn.Close(websocket.StatusPolicyViolation, "unauthorized")
-			return
-		}
-		if userID == "" {
-			log.Warn("security: missing X-User-Id")
-			_ = conn.Close(websocket.StatusPolicyViolation, "unauthorized")
-			return
-		}
-	}
-
-	if err := h.Limiter.Acquire(userID); err != nil {
-		log.Warn("connection limit exceeded", "user_id", userID)
-		_ = conn.Close(websocket.StatusPolicyViolation, "too many connections")
-		return
-	}
-	defer h.Limiter.Release(userID)
-
-	log = log.With("user_id", userID, "attempt_id", attemptID)
-	log.Info("ws connected", "active_total", h.Limiter.Total())
-
-	if h.WG != nil {
-		h.WG.Add(1)
-		defer h.WG.Done()
-	}
-
-	if err := h.Backend.Serve(r.Context(), conn, assetName, userID); err != nil {
-		log.Error("backend error", "err", err)
-	}
-
+	log.Info("ws connected")
+	err = h.Backend.Serve(ctx, conn, s)
 	log.Info("ws disconnected")
+
+	if err != nil && !errors.Is(err, context.Canceled) {
+		log.Error("session failed", "err", err)
+		_ = conn.Close(websocket.StatusInternalError, "session failed")
+		return
+	}
 	_ = conn.Close(websocket.StatusNormalClosure, "")
+}
+
+// authorize returns the user ID, or the HTTP status to refuse the request with.
+func (h *Handler) authorize(r *http.Request, attemptID string, log *slog.Logger) (string, int) {
+	cookie, err := r.Cookie(authCookie)
+	if err != nil {
+		return "", http.StatusUnauthorized
+	}
+	userID, err := h.Authorizer.Authorize(r.Context(), cookie.Value, attemptID)
+	switch {
+	case err == nil:
+		return userID, http.StatusOK
+	case errors.Is(err, pbclient.ErrUnauthorized):
+		log.Warn("access denied", "err", err)
+		return "", http.StatusUnauthorized
+	case errors.Is(err, pbclient.ErrForbidden):
+		log.Warn("access denied", "err", err)
+		return "", http.StatusForbidden
+	default:
+		log.Error("access check failed", "err", err)
+		return "", http.StatusBadGateway
+	}
+}
+
+// keepAlive stops proxies from closing an idle terminal and ends the session
+// when the client is gone.
+func (h *Handler) keepAlive(ctx context.Context, cancel context.CancelFunc, conn *websocket.Conn) {
+	interval := h.PingInterval
+	if interval == 0 {
+		interval = defaultPingInterval
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			pingCtx, stop := context.WithTimeout(ctx, interval)
+			err := conn.Ping(pingCtx)
+			stop()
+			if err != nil {
+				cancel()
+				return
+			}
+		}
+	}
 }

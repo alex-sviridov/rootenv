@@ -3,12 +3,12 @@ package exec
 import (
 	"context"
 	"io"
+	"k8s.io/client-go/rest"
+	"k8s.io/client-go/tools/remotecommand"
+	"k8s.io/client-go/transport/spdy"
 	"net/http"
 	"net/url"
 	"strings"
-	"k8s.io/client-go/rest"
-	"k8s.io/client-go/transport/spdy"
-	"k8s.io/client-go/tools/remotecommand"
 )
 
 // podExecURL builds the Kubernetes API URL for pod exec without importing
@@ -16,7 +16,7 @@ import (
 // Those packages register every API group type at init time, bloating the binary by ~10 MB.
 func podExecURL(host, namespace, podName string) *url.URL {
 	host = strings.TrimRight(host, "/")
-	u, _ := url.Parse(host + "/api/v1/namespaces/" + namespace + "/pods/" + podName + "/exec")
+	u, _ := url.Parse(host + "/api/v1/namespaces/" + url.PathEscape(namespace) + "/pods/" + url.PathEscape(podName) + "/exec")
 	q := url.Values{
 		"command": {"/bin/sh"},
 		"stdin":   {"true"},
@@ -29,7 +29,9 @@ func podExecURL(host, namespace, podName string) *url.URL {
 }
 
 // chanSizeQueue implements remotecommand.TerminalSizeQueue over a channel.
-type chanSizeQueue struct{ ch <-chan remotecommand.TerminalSize }
+type chanSizeQueue struct {
+	ch <-chan remotecommand.TerminalSize
+}
 
 func (q *chanSizeQueue) Next() *remotecommand.TerminalSize {
 	sz, ok := <-q.ch

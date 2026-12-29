@@ -2,57 +2,71 @@ package grader
 
 import (
 	"bufio"
-	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net"
+	"time"
+
+	"github.com/alexsviridov/linuxlab/relay/pkg/relaybase"
 )
 
-type forwardMsg struct {
-	Asset string `json:"asset"`
-	Data  string `json:"data"`
-}
+const headerTimeout = 10 * time.Second
 
-// ServeInternalListener accepts connections from relay-exec forwarders on ln
-// and feeds every well-formed NDJSON line into backend.Ingest. Malformed
-// lines are logged and skipped — never close the connection or crash the
-// listener over one bad message. Returns when ctx is cancelled.
-func ServeInternalListener(ctx context.Context, ln net.Listener, backend *Backend, log *slog.Logger) error {
-	if log == nil {
-		log = slog.Default()
-	}
-	go func() {
-		<-ctx.Done()
-		_ = ln.Close()
-	}()
-
+// ServeTerminals grades terminal output sent by relay-exec, one connection per
+// terminal: a JSON header line, then raw output. There is no authentication, so
+// a NetworkPolicy must allow only relay-exec to connect. Returns when ln closes.
+func (b *Backend) ServeTerminals(ln net.Listener) {
 	for {
 		conn, err := ln.Accept()
-		if err != nil {
-			select {
-			case <-ctx.Done():
-				return nil
-			default:
-				return err
-			}
+		if errors.Is(err, net.ErrClosed) {
+			return
 		}
-		go handleForwarderConn(conn, backend, log)
+		if err != nil {
+			slog.Error("failed to accept a terminal connection", "err", err)
+			time.Sleep(100 * time.Millisecond)
+			continue
+		}
+		go b.serveTerminal(conn)
 	}
 }
 
-func handleForwarderConn(conn net.Conn, backend *Backend, log *slog.Logger) {
+func (b *Backend) serveTerminal(conn net.Conn) {
 	defer func() { _ = conn.Close() }()
-	scanner := bufio.NewScanner(conn)
-	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
-	for scanner.Scan() {
-		var msg forwardMsg
-		if err := json.Unmarshal(scanner.Bytes(), &msg); err != nil {
-			log.Debug("skipping malformed forwarder line", "err", err)
-			continue
+
+	reader := bufio.NewReaderSize(conn, 32*1024)
+	_ = conn.SetReadDeadline(time.Now().Add(headerTimeout))
+	line, err := reader.ReadSlice('\n')
+	if err != nil {
+		slog.Warn("terminal connection without a header", "err", err)
+		return
+	}
+	var header struct {
+		Attempt string `json:"attempt"`
+		Asset   string `json:"asset"`
+	}
+	if err := json.Unmarshal(line, &header); err != nil || !relaybase.ValidAttemptID(header.Attempt) || header.Asset == "" {
+		slog.Warn("terminal connection with an invalid header", "err", err)
+		return
+	}
+	_ = conn.SetReadDeadline(time.Time{})
+
+	a, err := b.acquire(header.Attempt)
+	if err != nil {
+		slog.Error("failed to load tasks", "attempt_id", header.Attempt, "err", err)
+		return
+	}
+	defer b.release(a)
+
+	var output lineBuffer
+	chunk := make([]byte, 32*1024)
+	for {
+		n, err := reader.Read(chunk)
+		if output.Add(chunk[:n]) {
+			a.grade(header.Asset, output.String())
 		}
-		if msg.Asset == "" {
-			continue
+		if err != nil {
+			return
 		}
-		backend.Ingest(msg.Asset, []byte(msg.Data))
 	}
 }
