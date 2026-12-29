@@ -156,7 +156,8 @@ var _ = Describe("LabEnvironment operator", Ordered, func() {
 		main := pod.Spec.Containers[0]
 		Expect(main.Command).To(BeEmpty())
 		Expect(main.Stdin).To(BeTrue())
-		Expect(main.Lifecycle.PostStart.Exec.Command).To(Equal([]string{"/bin/sh", "-ec", "useradd engineer"}))
+		Expect(main.Lifecycle.PostStart.Exec.Command).To(Equal(
+			[]string{"/bin/sh", "-exc", "exec >/proc/1/fd/1 2>&1\nuseradd engineer"}))
 		Expect(app.Spec.Containers[0].Lifecycle).To(BeNil())
 
 		var svc corev1.Service
