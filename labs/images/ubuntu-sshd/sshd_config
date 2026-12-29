@@ -2,9 +2,7 @@ Port 22
 AddressFamily any
 ListenAddress 0.0.0.0
 
-# Host keys are generated at container startup, see /etc/inittab.
-HostKey /etc/ssh/ssh_host_rsa_key
-HostKey /etc/ssh/ssh_host_ecdsa_key
+# Generated at container startup, see /etc/inittab. An RSA key would delay sshd by seconds.
 HostKey /etc/ssh/ssh_host_ed25519_key
 
 # Key-only access. A lab's setup script creates users and authorized_keys.
