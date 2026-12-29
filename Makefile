@@ -3,7 +3,7 @@ ifneq (,$(wildcard ./.env))
     export
 endif
 
-.PHONY: check-context dev dev-polling sandbox sandbox-deploy bootstrap dbusers-init labs-sync
+.PHONY: check-context dev dev-polling sandbox sandbox-deploy bootstrap dbusers-init labs-sync labs-test
 
 sandbox: export SKAFFOLD_DEFAULT_REPO = $(SANDBOX_REPO)
 
@@ -36,3 +36,9 @@ dbusers-init: check-context
 
 labs-sync:
 	python3 ./scripts/labs-sync.py labs/definitions/
+
+# Needs Docker and: pip install -r labs/tests/requirements.txt
+labs-test:
+	python3 -m pytest scripts
+	python3 ./scripts/labs-sync.py --verify labs/definitions/
+	python3 -m pytest labs/tests

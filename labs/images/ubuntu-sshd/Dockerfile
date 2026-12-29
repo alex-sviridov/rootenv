@@ -4,6 +4,7 @@ RUN apt-get update -y && \
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         openssh-server \
         openssh-client \
+        busybox-static \
         ca-certificates \
         sudo \
         vim \
@@ -21,13 +22,14 @@ RUN apt-get update -y && \
         psmisc \
         lsof \
     && rm -rf /var/lib/apt/lists/* && \
+    `# The package creates host keys; every server must generate its own.` \
+    rm -f /etc/ssh/ssh_host_* && \
     mkdir -p /run/sshd && \
     chmod u+s /usr/bin/ping
 
 COPY sshd_config /etc/ssh/sshd_config
-COPY entrypoint.sh /entrypoint.sh
-RUN chmod +x /entrypoint.sh
+COPY inittab /etc/inittab
 
 EXPOSE 22
 
-ENTRYPOINT ["/entrypoint.sh"]
+ENTRYPOINT ["/bin/busybox", "init"]

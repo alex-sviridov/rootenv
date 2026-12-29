@@ -58,7 +58,7 @@ Rules:
 - Task order in `content` is the sidebar order.
 - Each entry in `environment.assets` becomes one `servers` record per attempt; the asset's `name` is what the frontend/relay uses to address that server (e.g. in `/relay/exec/<attemptID>/<assetName>/`).
 - `protocols` currently only has one real value in use: `exec` (proxied via relay-exec's `kubectl exec`).
-- `setup` is a shell script executed once, as root, right after the asset's container starts — use it for anything that needs to exist before the student's first command (users, keys, seeded files). It runs with `sh -e`: any failed command stops the asset. The terminal opens as root, so the student's own files belong in `/root`.
+- `setup` is a shell script executed once, as root, right after the asset's container starts — use it for anything that needs to exist before the student's first command (users, keys, seeded files). It runs with `sh -e`: any failed command stops the asset, and `kubectl logs` shows which one. The terminal opens as root, so the student's own files belong in `/root`.
 
 ## Exercises (auto-grading)
 
@@ -82,6 +82,29 @@ chown\s+bob\s+/tmp/labfile
 A task may have zero, one, or several exercise blocks. `labs-sync.py` numbers each one `"<task#>.<exercise#>"` (1-indexed, exercise number resets per task), validates any `asset` reference against `environment.assets`, and — only at sync time, for storage — rewrites each block down to just `id` and `description` before it reaches PocketBase, so `type`/`asset`/`template` never reach the frontend.
 
 See [`docs/lab-grade.md`](../docs/lab-grade.md) for how exercises get graded end to end, from sync through to the live regex matching against a student's terminal.
+
+## Testing labs
+
+```sh
+pip install -r labs/tests/requirements.txt
+make labs-test        # needs Docker
+```
+
+The tests are pytest with [testinfra](https://testinfra.readthedocs.io). They start a lab's servers in Docker the way labenv-operator starts them in Kubernetes: the image's own command, short host names, `setup`, no internet.
+
+- **Every lab** is started automatically; a failing `setup` or a server that exits fails the test.
+- **A walkthrough** proves that the lab can be completed. Put it in `labs/tests/<folder>/test_<lab>.py`, one test per task, with the same commands as in the lab's text:
+
+```python
+LAB = "ex200/rhcsa1"
+
+def test_2_change_owner(lab):
+    with lab.task(2):                               # exercises 2.* must pass here, not earlier
+        lab["server-0"].type("chown bob:wheel /tmp/labfile")
+    assert lab["server-0"].host.file("/tmp/labfile").user == "bob"
+```
+
+`type` runs commands like a student and matches the output against the lab's exercises. `host` is a testinfra host for checking the real state of the server. Tests of one file share the servers and run in order. See `labs/tests/deeplinux/test_deepssh.py`.
 
 ## Images
 
