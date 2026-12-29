@@ -25,8 +25,13 @@ content:
       - `app-1` — внутренний сервер с приложением.
 
       На workstation в `~/.ssh/` уже лежит ваша пара ключей `id_ed25519`.
-      На bastion и app-1 ваш публичный ключ временно прописан в `authorized_keys`
-      — это унаследованный legacy-доступ, который мы заменим на сертификаты.
+      На остальных хостах ваш публичный ключ прописан в `authorized_keys`. На
+      bastion и app-1 это унаследованный legacy-доступ, который мы заменим на
+      сертификаты.
+
+      У каждого хоста своя вкладка терминала, на всех вы работаете под root.
+      Вкладка — это аварийная консоль: она откроется, даже если сломать sshd.
+      Сам sshd перезапускается автоматически, а его лог лежит в `/var/log/auth.log`.
 
       ## Почему пароли — плохая идея в проде
 
@@ -46,7 +51,7 @@ content:
       который задаёт ssh:
 
       ```bash
-      ssh root@bastion
+      ssh root@bastion echo OK
       ```
 
       SSH показывает fingerprint хоста и спрашивает, доверять ли ему.
@@ -93,17 +98,20 @@ content:
       был бы доступен только с bastion. **Считайте, что эта изоляция есть**,
       и сознательно ходите на app-1 только через bastion.
 
-    check:
-      - host: workstation
-        description: |
-          Можно подключиться к bastion с legacy-доступом:
-          `ssh root@bastion echo OK` отвечает OK.
-          `~/.ssh/id_ed25519` и `~/.ssh/id_ed25519.pub` существуют.
+      ## Упражнения
+
+      ```exercise
+      description: Подключиться с workstation к bastion по старому доступу
+      type: term
+      asset: workstation
+      template:
+      ssh root@bastion echo OK[\s\S]*\nOK
+      ```
+
 
   - title: Host CA — генерация и подпись ключей серверов
     content: |
-      Переключитесь на вкладку `ca-host`. Каталог `/etc/ssh-ca` уже создан
-      и принадлежит вашему пользователю.
+      Переключитесь на вкладку `ca-host`. Каталог `/etc/ssh-ca` уже создан.
 
       ## Генерация host CA
 
@@ -144,9 +152,12 @@ content:
       На ca-host:
 
       ```bash
-      ssh-keyscan -t ed25519 bastion 2>/dev/null > /tmp/bastion_host_key.pub
-      ssh-keyscan -t ed25519 app-1  2>/dev/null > /tmp/app1_host_key.pub
+      ssh-keyscan -t ed25519 bastion 2>/dev/null | cut -d' ' -f2- > /tmp/bastion_host_key.pub
+      ssh-keyscan -t ed25519 app-1 2>/dev/null | cut -d' ' -f2- > /tmp/app-1_host_key.pub
       ```
+
+      `ssh-keyscan` печатает строку для `known_hosts`, где первым стоит имя хоста.
+      `cut` убирает его, остаётся обычный публичный ключ.
 
       Подпишите оба:
 
@@ -163,7 +174,7 @@ content:
         -h \
         -n app-1,app-1.lab \
         -V +52w \
-        /tmp/app1_host_key.pub
+        /tmp/app-1_host_key.pub
       ```
 
       Разбор флагов:
@@ -194,28 +205,37 @@ content:
       в principals, не пройдёт проверку — это защита от переиспользования
       сертификата одного хоста для другого.
 
-    check:
-      - host: ca-host
-        description: |
-          `/etc/ssh-ca/host_ca` и `/etc/ssh-ca/host_ca.pub` существуют.
-          `/tmp/bastion_host_key-cert.pub` и `/tmp/app1_host_key-cert.pub` существуют.
-          `ssh-keygen -L -f /tmp/bastion_host_key-cert.pub` показывает тип
-          "host certificate" и principals bastion, bastion.lab.
+      ## Упражнения
+
+      ```exercise
+      description: Подписать host-ключ bastion и показать сертификат
+      type: term
+      asset: ca-host
+      template:
+      Key ID: "bastion-host-2026"[\s\S]*bastion\.lab
+      ```
+
 
   - title: Установка host-сертификатов на серверы
     content: |
-      Сертификаты нужно положить на bastion и app-1. Бинарные файлы через
-      буфер не передать — воспользуемся scp прямо с ca-host (там тоже работает
-      ssh-сервер).
+      Сертификаты нужно положить на bastion и app-1. Делать это будем с workstation:
+      у неё есть доступ ко всем хостам. У ca-host доступа к серверам нет, и это
+      правильно: хост с ключами CA не должен никуда ходить.
 
       ## Копирование сертификатов
 
-      На ca-host:
+      На workstation:
 
       ```bash
+      scp root@ca-host:/tmp/bastion_host_key-cert.pub root@ca-host:/tmp/app-1_host_key-cert.pub /tmp/
+
       scp /tmp/bastion_host_key-cert.pub root@bastion:/etc/ssh/ssh_host_ed25519_key-cert.pub
-      scp /tmp/app1_host_key-cert.pub    root@app-1:/etc/ssh/ssh_host_ed25519_key-cert.pub
+
+      scp /tmp/app-1_host_key-cert.pub root@app-1:/etc/ssh/ssh_host_ed25519_key-cert.pub
       ```
+
+      При первом подключении к новым хостам ssh снова спросит про fingerprint.
+      Это в последний раз.
 
       Имя файла не случайное: SSH ищет сертификат рядом с приватным ключом,
       с суффиксом `-cert.pub`. Приватный ключ хоста — `/etc/ssh/ssh_host_ed25519_key`,
@@ -225,17 +245,20 @@ content:
 
       ## Включение сертификата в sshd_config
 
-      На bastion (зайдите через `ssh root@bastion`):
+      На bastion:
 
       ```bash
       echo 'HostCertificate /etc/ssh/ssh_host_ed25519_key-cert.pub' >> /etc/ssh/sshd_config
-      kill -HUP $(pgrep -f /usr/sbin/sshd | head -1)
+
+      sshd -t && pkill -HUP -o -x sshd
       ```
 
-      `kill -HUP` перечитывает конфиг без разрыва существующих сессий. Это
-      стандартный способ перезагрузки sshd в проде — `systemctl restart sshd`
-      грубее, потому что завершает все текущие сессии. В Ubuntu также работает
-      `sshd -t` для проверки синтаксиса конфига перед перезагрузкой.
+      `sshd -t` проверяет синтаксис конфига. Без этой проверки sshd с ошибкой
+      в конфиге просто не поднимется, и на реальный сервер вы больше не зайдёте.
+
+      Сигнал `HUP` заставляет sshd перечитать конфиг, не разрывая существующие
+      сессии. `pkill -o` выбирает самый старый процесс — тот, что принимает новые
+      подключения. На обычном сервере то же самое делает `systemctl reload ssh`.
 
       Повторите то же самое на app-1.
 
@@ -247,16 +270,18 @@ content:
       cat /etc/ssh-ca/host_ca.pub
       ```
 
-      Скопируйте строку в буфер. На workstation:
+      Это та же строка, которую сейчас заберёт workstation. На workstation:
 
       ```bash
-      # Очищаем старый known_hosts — все TOFU-записи больше не нужны
-      > ~/.ssh/known_hosts
+      # Забираем ключ CA, пока ca-host ещё известен по старой TOFU-записи
+      CA=$(ssh root@ca-host cat /etc/ssh-ca/host_ca.pub)
+
+      # Оставляем только ca-host, остальные TOFU-записи больше не нужны
+      ssh-keygen -R bastion
+      ssh-keygen -R app-1
 
       # Добавляем запись о доверии CA
-      cat >> ~/.ssh/known_hosts <<'EOF'
-      @cert-authority bastion,bastion.lab,app-1,app-1.lab,*.lab ВСТАВЬТЕ_КЛЮЧ_CA
-      EOF
+      echo "@cert-authority bastion,app-1,*.lab $CA" >> ~/.ssh/known_hosts
       ```
 
       Формат записи:
@@ -264,6 +289,8 @@ content:
       - `@cert-authority` — маркер, говорящий что это не отпечаток хоста, а CA.
       - Список паттернов через запятую — для каких хостов действует.
       - `*.lab` покрывает любые поддомены, если добавите новые серверы позже.
+
+      Сам ca-host мы не подписывали, поэтому для него остаётся TOFU-запись.
 
       В проде `host_ca.pub` распространяют через конфиг-менеджмент (Ansible,
       Puppet, Chef) или запекают в образы машин. Тогда каждая новая машина
@@ -277,32 +304,35 @@ content:
       ```
 
       Подключение должно пройти **без вопроса «The authenticity of host...»**.
-      Если вопрос всё ещё появляется — проверьте:
+      Убедитесь, что серверы действительно предъявляют сертификаты:
 
       ```bash
-      ssh -v root@bastion 2>&1 | grep -E 'certificate|host key'
+      ssh -v root@bastion true 2>&1 | grep 'Server host certificate'
+
+      ssh -v root@app-1 true 2>&1 | grep 'Server host certificate'
       ```
 
-      Должна быть строка `Server host certificate: ...`. Если её нет — sshd
-      не отдаёт сертификат. Проверьте, перезапустили ли sshd и правильно ли
-      указан путь в `HostCertificate`.
+      Если строки нет — sshd не отдаёт сертификат. Проверьте, перечитал ли sshd
+      конфиг и правильно ли указан путь в `HostCertificate`.
 
-    check:
-      - host: bastion
-        description: |
-          `/etc/ssh/ssh_host_ed25519_key-cert.pub` существует.
-          `sshd_config` содержит строку `HostCertificate`.
-          `ssh-keygen -L -f /etc/ssh/ssh_host_ed25519_key-cert.pub` выполняется
-          без ошибок и показывает тип "host certificate".
-      - host: app-1
-        description: |
-          `/etc/ssh/ssh_host_ed25519_key-cert.pub` существует.
-          `sshd_config` содержит строку `HostCertificate`.
-      - host: workstation
-        description: |
-          `~/.ssh/known_hosts` содержит строку `@cert-authority`.
-          `ssh root@bastion echo OK` выполняется без вопроса об аутентичности хоста.
-          `ssh root@app-1 echo OK` выполняется без вопроса об аутентичности хоста.
+      ## Упражнения
+
+      ```exercise
+      description: bastion предъявляет host-сертификат
+      type: term
+      asset: workstation
+      template:
+      Server host certificate: .*ID "bastion-host-2026"
+      ```
+
+      ```exercise
+      description: app-1 предъявляет host-сертификат
+      type: term
+      asset: workstation
+      template:
+      Server host certificate: .*ID "app-1-host-2026"
+      ```
+
 
   - title: User CA — как работает авторизация без authorized_keys
     content: |
@@ -351,7 +381,7 @@ content:
       ```
       principal=engineer → bastion: войти как engineer
                            app-1:   войти как appuser
-      principal=admin    → bastion: войти как engineer
+      principal=admin    → bastion: войти как root
                            app-1:   войти как appuser и root
       ```
 
@@ -362,31 +392,37 @@ content:
       ```bash
       cd /etc/ssh-ca
       ssh-keygen -t ed25519 -f user_ca -C "user CA" -N ""
+
+      ssh-keygen -l -f user_ca.pub
       ```
+
+      Последняя команда показывает отпечаток нового ключа.
 
       Это **отдельный** ключ, не тот же, что host CA. Разделение важно:
       если скомпрометирован user CA — злоумышленник может подписать
       пользовательские сертификаты, но не может фальсифицировать host-ключи.
       И наоборот. Единый CA для всего — удобнее в управлении, но опаснее.
 
-    check:
-      - host: ca-host
-        description: |
-          `/etc/ssh-ca/user_ca` и `/etc/ssh-ca/user_ca.pub` существуют.
-          Ключи — разные файлы, не символические ссылки на host_ca.
+      ## Упражнения
+
+      ```exercise
+      description: Создать user CA и показать его отпечаток
+      type: term
+      asset: ca-host
+      template:
+      SHA256:\S+ user CA \(ED25519\)
+      ```
+
 
   - title: Подпись user-сертификата и настройка серверов
     content: |
       ## Подпись сертификата для engineer
 
-      На workstation посмотрите публичный ключ:
+      С workstation отправьте публичный ключ на ca-host:
 
       ```bash
-      cat ~/.ssh/id_ed25519.pub
+      scp ~/.ssh/id_ed25519.pub root@ca-host:/tmp/engineer_key.pub
       ```
-
-      Скопируйте строку на ca-host в `/tmp/engineer_key.pub` (через буфер или
-      через `ssh-copy-id` в обратную сторону).
 
       На ca-host:
 
@@ -416,7 +452,12 @@ content:
       флага `-h`, тип — "user certificate", в principals — роль, а не
       hostname.
 
-      Перенесите сертификат на workstation в `~/.ssh/id_ed25519-cert.pub`.
+      Заберите сертификат на workstation:
+
+      ```bash
+      scp root@ca-host:/tmp/engineer_key-cert.pub ~/.ssh/id_ed25519-cert.pub
+      ```
+
       SSH автоматически ищет сертификат рядом с приватным ключом — `<ключ>-cert.pub`.
 
       ## Настройка bastion и app-1
@@ -425,11 +466,14 @@ content:
 
       **1. Положить публичный ключ user CA.**
 
-      С ca-host:
+      С workstation:
 
       ```bash
-      scp /etc/ssh-ca/user_ca.pub root@bastion:/etc/ssh/user_ca.pub
-      scp /etc/ssh-ca/user_ca.pub root@app-1:/etc/ssh/user_ca.pub
+      scp root@ca-host:/etc/ssh-ca/user_ca.pub /tmp/
+
+      scp /tmp/user_ca.pub root@bastion:/etc/ssh/user_ca.pub
+
+      scp /tmp/user_ca.pub root@app-1:/etc/ssh/user_ca.pub
       ```
 
       **2. В sshd_config включить доверие CA и маппинг principals.**
@@ -453,7 +497,7 @@ content:
       ```bash
       mkdir -p /etc/ssh/auth_principals
       echo "engineer" > /etc/ssh/auth_principals/engineer
-      echo "admin"    > /etc/ssh/auth_principals/appuser
+      echo "admin" > /etc/ssh/auth_principals/root
       chmod 644 /etc/ssh/auth_principals/*
       ```
 
@@ -466,9 +510,9 @@ content:
       chmod 644 /etc/ssh/auth_principals/*
       ```
 
-      **Ловушка с правами.** Если файл `auth_principals` принадлежит
-      не root или не имеет корректных прав — sshd молча его проигнорирует
-      и откажет в доступе. Диагностируйте через `sshd -d` или `journalctl -u ssh`.
+      **Ловушка с правами.** Если файл в `auth_principals` принадлежит не root
+      или доступен на запись другим — sshd его проигнорирует и откажет в доступе.
+      Клиент увидит только `Permission denied`, причина будет в `/var/log/auth.log`.
 
       **4. Отключить парольную аутентификацию и убрать legacy authorized_keys.**
 
@@ -478,24 +522,29 @@ content:
       sed -i 's/^#*PasswordAuthentication.*/PasswordAuthentication no/' /etc/ssh/sshd_config
       sed -i 's/^#*PermitRootLogin.*/PermitRootLogin prohibit-password/' /etc/ssh/sshd_config
       rm -f /home/*/.ssh/authorized_keys /root/.ssh/authorized_keys
-      kill -HUP $(pgrep -f /usr/sbin/sshd | head -1)
+
+      sshd -t && pkill -HUP -o -x sshd
       ```
 
-      `PermitRootLogin prohibit-password` означает: root разрешён, но только
-      ключом или сертификатом, не паролем. Многие ставят `no`, но тогда нужен
-      промежуточный sudo-пользователь.
+      В этой лабе обе директивы уже стоят как нужно, но на чужом сервере на это
+      рассчитывать нельзя. `PermitRootLogin prohibit-password` означает: root
+      разрешён, но только ключом или сертификатом, не паролем. Многие ставят `no`,
+      но тогда нужен промежуточный sudo-пользователь.
 
       ## Проверка
 
       С workstation:
 
       ```bash
-      # Должно работать — engineer-principal в auth_principals/engineer
+      # Должно работать — principal engineer есть в auth_principals/engineer
       ssh engineer@bastion echo OK
 
-      # Должно отказать — root не в auth_principals для engineer
-      ssh -o BatchMode=yes root@bastion echo SHOULD_FAIL 2>&1 | tail -3
+      # Должно отказать — в auth_principals/root только admin
+      ssh -o BatchMode=yes root@bastion echo SHOULD_FAIL
       ```
+
+      Второй отказ — не поломка: под root вы ещё вернётесь с ролью admin. До тех
+      пор настраивайте bastion и app-1 через их вкладки.
 
       Посмотрите на auth.log bastion после успешного входа:
 
@@ -506,27 +555,24 @@ content:
       Увидите: `Accepted publickey for engineer ... ID engineer@workstation
       (serial 1001) CA ...`. Serial в логах — именно для этого его и назначают.
 
-    check:
-      - host: bastion
-        description: |
-          `/etc/ssh/user_ca.pub` существует и совпадает с публичным ключом user CA на ca-host.
-          `sshd_config` содержит `TrustedUserCAKeys` и `AuthorizedPrincipalsFile`.
-          `/etc/ssh/auth_principals/engineer` содержит строку `engineer`.
-          `PasswordAuthentication no` в sshd_config.
-          `authorized_keys` у всех пользователей удалены.
-      - host: app-1
-        description: |
-          `/etc/ssh/user_ca.pub` существует.
-          `/etc/ssh/auth_principals/appuser` содержит строки `engineer` и `admin`.
-          `/etc/ssh/auth_principals/root` содержит строку `admin`.
-          `PasswordAuthentication no` в sshd_config.
-      - host: workstation
-        description: |
-          `~/.ssh/id_ed25519-cert.pub` существует.
-          `ssh-keygen -L -f ~/.ssh/id_ed25519-cert.pub` показывает principal `engineer`
-          и serial 1001.
-          `ssh engineer@bastion echo OK` выполняется успешно.
-          `ssh -o BatchMode=yes root@bastion echo X` завершается с ошибкой.
+      ## Упражнения
+
+      ```exercise
+      description: Вход engineer по сертификату виден в логе bastion
+      type: term
+      asset: bastion
+      template:
+      Accepted publickey for engineer .*serial 1001
+      ```
+
+      ```exercise
+      description: bastion не пускает engineer под root
+      type: term
+      asset: workstation
+      template:
+      root@bastion: Permission denied
+      ```
+
 
   - title: Bastion и ProxyJump — единая точка входа
     content: |
@@ -608,27 +654,32 @@ content:
       ## Проверка
 
       ```bash
-      ssh app-1 echo OK
+      ssh app-1 whoami
       ```
 
-      На bastion посмотрите лог — увидите и вход engineer@bastion, и форвардинг
-      TCP до app-1:
+      Ответ — `appuser`. Теперь сравните логи. На bastion — вход `engineer`
+      с адреса workstation:
 
       ```bash
-      tail -n 10 /var/log/auth.log   # на bastion
+      tail -n 5 /var/log/auth.log   # на bastion
       ```
 
-    check:
-      - host: workstation
-        description: |
-          `~/.ssh/config` содержит блоки `Host bastion` и `Host app-1`.
-          `Host app-1` содержит `ProxyJump bastion`.
-          `ssh app-1 echo OK` выполняется успешно и проходит через bastion
-          (видно в auth.log bastion).
-      - host: bastion
-        description: |
-          В `/var/log/auth.log` есть записи о подключении с serial 1001,
-          и запись о прокидывании соединения до app-1.
+      На app-1 — вход `appuser`, но уже с адреса bastion:
+
+      ```bash
+      tail -n 5 /var/log/auth.log   # на app-1
+      ```
+
+      ## Упражнения
+
+      ```exercise
+      description: Зайти на app-1 через bastion
+      type: term
+      asset: workstation
+      template:
+      ssh app-1 whoami[\s\S]*\nappuser
+      ```
+
 
   - title: Match-блоки — разные права для разных ролей
     content: |
@@ -641,32 +692,41 @@ content:
       Сначала добавим вторую роль. На ca-host:
 
       ```bash
+      cp /tmp/engineer_key.pub /tmp/admin_key.pub
+
       ssh-keygen -s /etc/ssh-ca/user_ca \
         -I admin@workstation \
         -n admin \
         -V +8h \
         -z 1002 \
-        /tmp/engineer_key.pub
+        /tmp/admin_key.pub
       ```
 
-      Тот же публичный ключ, но principal `admin` и serial `1002`. Перенесите
-      `/tmp/engineer_key-cert.pub` на workstation как `~/.ssh/id_ed25519-admin-cert.pub`.
+      Тот же публичный ключ, но principal `admin` и serial `1002`. Копия ключа
+      нужна, чтобы не перезаписать engineer-сертификат: имя сертификата берётся
+      от имени ключа.
 
-      Добавьте в `~/.ssh/config` отдельные хосты для admin-доступа:
+      Заберите сертификат на workstation и добавьте в `~/.ssh/config` отдельные
+      хосты для admin-доступа:
 
-      ```
-      Host bastion-admin
+      ```bash
+      scp root@ca-host:/tmp/admin_key-cert.pub ~/.ssh/id_ed25519-admin-cert.pub
+
+      cat >> ~/.ssh/config <<'EOF'
+
+      Host bastion-root
           HostName bastion
-          User engineer
+          User root
           IdentityFile ~/.ssh/id_ed25519
           CertificateFile ~/.ssh/id_ed25519-admin-cert.pub
 
       Host app-1-root
           HostName app-1
           User root
-          ProxyJump bastion-admin
+          ProxyJump bastion-root
           IdentityFile ~/.ssh/id_ed25519
           CertificateFile ~/.ssh/id_ed25519-admin-cert.pub
+      EOF
       ```
 
       ## Match-блоки в sshd_config
@@ -674,56 +734,65 @@ content:
       Match-блоки применяют дополнительные директивы к конкретным сессиям.
       Можно матчить по User, Group, Host, Address, LocalPort и другим критериям.
 
-      Политика для лабы: engineer не может форвардить TCP-порты (обход сетевых
-      ограничений), admin — может.
+      Политика для лабы: engineer может через bastion попасть только на app-1:22,
+      любой другой форвардинг для него запрещён (это обход сетевых ограничений).
+      У admin ограничений нет.
 
-      На bastion, **в самом конце** `/etc/ssh/sshd_config`:
+      На bastion добавьте **в самый конец** `/etc/ssh/sshd_config`:
 
-      ```
+      ```bash
+      cat >> /etc/ssh/sshd_config <<'EOF'
+
       Match User engineer
-          AllowTcpForwarding no
+          AllowTcpForwarding local
+          PermitOpen app-1:22
           X11Forwarding no
           PermitTunnel no
+      EOF
 
-      Match User engineer Principal admin
-          AllowTcpForwarding yes
+      sshd -t && pkill -HUP -o -x sshd
       ```
 
-      Логика: первый блок запрещает форвардинг для unix-user `engineer`.
-      Второй блок исключение — если в сертификате есть principal `admin`,
-      форвардинг разрешён.
+      Почему не `AllowTcpForwarding no`? `ProxyJump` — это тоже TCP-форвардинг.
+      Полный запрет отрезал бы engineer от app-1.
+
+      Match не умеет проверять principal из сертификата: таких критериев в sshd
+      нет. Поэтому разные роли входят под разными unix-пользователями: engineer —
+      под `engineer`, admin — под `root`.
 
       **Важно: Match-блоки в конце файла.** Всё, что написано после `Match`,
       применяется только к этому матч-блоку. Глобальные директивы после Match —
       типичный баг, который трудно обнаружить.
 
-      **Не все директивы разрешены внутри Match.** Например, `Protocol`,
-      `ListenAddress`, `PermitRootLogin` нельзя ставить в Match. Полный список —
-      в `man sshd_config`, секция «AUTHORIZED_KEYS FILE FORMAT».
-
-      Перезагрузите sshd на bastion.
+      **Не все директивы разрешены внутри Match.** Например, `Port`,
+      `ListenAddress` и `HostCertificate` нельзя ставить в Match. Полный список —
+      в `man sshd_config`, описание директивы `Match`.
 
       ## Проверка Match-блоков
 
-      С engineer-сертификатом — форвардинг должен отказать:
+      `ssh -W хост:порт` соединяет терминал с портом через сервер — удобный способ
+      проверить форвардинг. Попросим у bastion его же порт 22.
+
+      С engineer-сертификатом — отказ:
 
       ```bash
-      ssh -L 8080:localhost:80 bastion -N -f
-      # должна быть ошибка: administratively prohibited
+      ssh -W localhost:22 bastion < /dev/null
+      # administratively prohibited: open failed
       ```
 
-      С admin-сертификатом — разрешено:
+      С admin-сертификатом — ответит sshd:
 
       ```bash
-      ssh -L 8080:localhost:80 bastion-admin -N -f
-      # должно запуститься; завершите потом: kill %1
+      ssh -W localhost:22 bastion-root < /dev/null
+      # SSH-2.0-OpenSSH_...
       ```
 
       Проверка root-доступа на app-1:
 
       ```bash
-      ssh app-1-root echo OK   # admin-сертификат — пустит
-      ssh -o BatchMode=yes -J bastion root@app-1 echo FAIL 2>&1 | tail -3   # engineer — откажет
+      ssh app-1-root whoami   # admin-сертификат — пустит
+
+      ssh -o BatchMode=yes root@app-1 whoami   # engineer-сертификат — откажет
       ```
 
       ## Один ключ, два сертификата
@@ -735,24 +804,32 @@ content:
       часто живут 1-2 часа и выдаются по запросу через self-service (Vault SSH,
       Smallstep).
 
-    check:
-      - host: bastion
-        description: |
-          `sshd_config` содержит Match-блоки в конце файла.
-          `Match User engineer` с `AllowTcpForwarding no`.
-          `Match User engineer Principal admin` с `AllowTcpForwarding yes`.
-      - host: workstation
-        description: |
-          `~/.ssh/id_ed25519-admin-cert.pub` существует.
-          `ssh-keygen -L -f ~/.ssh/id_ed25519-admin-cert.pub` показывает principal
-          `admin` и serial 1002.
-          `~/.ssh/config` содержит блоки `bastion-admin` и `app-1-root`.
-          `ssh app-1-root echo OK` выполняется успешно.
-          `ssh -L 8080:localhost:80 bastion -N -f` завершается с ошибкой.
-          `ssh -L 8080:localhost:80 bastion-admin -N -f` выполняется успешно.
-      - host: app-1
-        description: |
-          `/etc/ssh/auth_principals/root` содержит строку `admin`.
+      ## Упражнения
+
+      ```exercise
+      description: bastion не даёт engineer пробросить посторонний порт
+      type: term
+      asset: workstation
+      template:
+      administratively prohibited
+      ```
+
+      ```exercise
+      description: admin может пробросить тот же порт
+      type: term
+      asset: workstation
+      template:
+      ssh -W localhost:22 bastion-root[\s\S]*\nSSH-2\.0-
+      ```
+
+      ```exercise
+      description: Зайти на app-1 под root с ролью admin
+      type: term
+      asset: workstation
+      template:
+      ssh app-1-root whoami[\s\S]*\nroot
+      ```
+
 
   - title: KRL — отзыв сертификатов
     content: |
@@ -794,23 +871,33 @@ content:
       ssh-keygen -Q -f /etc/ssh-ca/krl /tmp/engineer_key-cert.pub
       ```
 
-      Вывод: `(REVOKED)`.
+      В конце строки будет `REVOKED`.
 
       ## Дистрибуция KRL
 
-      KRL — бинарный файл. Копируем scp:
+      Копируем с workstation, под ролью admin:
 
       ```bash
-      scp /etc/ssh-ca/krl root@bastion:/etc/ssh/user_krl
-      scp /etc/ssh-ca/krl root@app-1:/etc/ssh/user_krl
+      scp root@ca-host:/etc/ssh-ca/krl /tmp/
+
+      scp /tmp/krl bastion-root:/etc/ssh/user_krl
+
+      scp /tmp/krl app-1-root:/etc/ssh/user_krl
       ```
 
       На bastion и app-1 в `sshd_config`:
 
       ```bash
-      echo 'RevokedKeys /etc/ssh/user_krl' >> /etc/ssh/sshd_config
-      kill -HUP $(pgrep -f /usr/sbin/sshd | head -1)
+      sed -i '1i RevokedKeys /etc/ssh/user_krl' /etc/ssh/sshd_config
+
+      sshd -t && pkill -HUP -o -x sshd
       ```
+
+      Строка добавляется **в начало** файла. В конце bastion'а теперь Match-блок:
+      дописанная туда директива действовала бы только на `engineer`.
+
+      Сначала файл, потом директива: если `RevokedKeys` указывает на файл, которого
+      нет, sshd отказывает всем.
 
       ## Обновление KRL без перезапуска
 
@@ -819,7 +906,7 @@ content:
 
       ```bash
       cat > /tmp/krl_update.txt <<'EOF'
-      serial: 1003
+      serial: 1000
       EOF
       ssh-keygen -k -u -f /etc/ssh-ca/krl -s /etc/ssh-ca/user_ca.pub /tmp/krl_update.txt
       ```
@@ -827,8 +914,11 @@ content:
       Копируйте на серверы атомарно — сначала во временный файл, потом `mv`:
 
       ```bash
-      scp /etc/ssh-ca/krl root@bastion:/etc/ssh/user_krl.new
-      ssh root@bastion 'mv /etc/ssh/user_krl.new /etc/ssh/user_krl'
+      scp root@ca-host:/etc/ssh-ca/krl /tmp/
+
+      scp /tmp/krl bastion-root:/etc/ssh/user_krl.new
+
+      ssh bastion-root mv /etc/ssh/user_krl.new /etc/ssh/user_krl
       ```
 
       Иначе sshd может прочитать наполовину записанный файл и временно отказывать всем.
@@ -840,7 +930,7 @@ content:
       Это работает, но:
 
       - Serial виден в auth.log при каждом входе — легко найти нужную запись при инциденте.
-      - По serial можно отзывать диапазонами (`serial: 1000-1999` — все engineer-сертификаты).
+      - По serial можно отзывать диапазонами (`serial: 1000-1999`).
       - Вести реестр `serial → кому выдан, когда` проще, чем хранить хэши ключей.
 
       В проде заводят таблицу: serial, identity, issued_at, expires_at, revoked.
@@ -852,10 +942,10 @@ content:
 
       ```bash
       # Должно отказать — serial 1001 отозван
-      ssh -o BatchMode=yes engineer@bastion echo FAIL 2>&1 | tail -3
+      ssh -o BatchMode=yes bastion echo FAIL
 
       # Admin-сертификат (serial 1002) продолжает работать
-      ssh bastion-admin echo OK
+      ssh bastion-root echo OK
       ```
 
       На bastion в логах:
@@ -864,27 +954,26 @@ content:
       tail -n 5 /var/log/auth.log
       ```
 
-      Запись будет: `error: certificate serial ... is revoked by the CA`.
+      Запись будет: `Authentication key ... revoked by file /etc/ssh/user_krl`.
 
-    check:
-      - host: ca-host
-        description: |
-          `/etc/ssh-ca/krl` существует.
-          `ssh-keygen -Q -f /etc/ssh-ca/krl /tmp/engineer_key-cert.pub`
-          выводит `(REVOKED)`.
-      - host: bastion
-        description: |
-          `/etc/ssh/user_krl` существует.
-          `sshd_config` содержит строку `RevokedKeys`.
-          В auth.log есть запись об отзыве serial 1001.
-      - host: app-1
-        description: |
-          `/etc/ssh/user_krl` существует.
-          `sshd_config` содержит строку `RevokedKeys`.
-      - host: workstation
-        description: |
-          `ssh -o BatchMode=yes engineer@bastion echo X` завершается с ошибкой.
-          `ssh bastion-admin echo OK` выполняется успешно.
+      ## Упражнения
+
+      ```exercise
+      description: Сертификат 1001 отозван
+      type: term
+      asset: ca-host
+      template:
+      REVOKED
+      ```
+
+      ```exercise
+      description: Отозванный сертификат больше не пускает на bastion
+      type: term
+      asset: workstation
+      template:
+      engineer@bastion: Permission denied
+      ```
+
 
   - title: Финальный сценарий — выдача доступа новому сотруднику
     content: |
@@ -908,34 +997,26 @@ content:
 
       **3.** Перенесите сертификат на workstation в `/tmp/newhire_id_ed25519-cert.pub`.
 
-      **4.** С workstation подключитесь на app-1 от имени нового сотрудника через bastion:
+      **4.** Добавьте в `~/.ssh/config` хосты `bastion-newhire` и `app-1-newhire`:
+      те же серверы и пользователи, что у `bastion` и `app-1`, но с ключом
+      и сертификатом нового сотрудника. Он должен проходить своим сертификатом
+      оба хоста, ваш engineer-сертификат отозван.
 
-      ```bash
-      ssh -i /tmp/newhire_id_ed25519 \
-          -o CertificateFile=/tmp/newhire_id_ed25519-cert.pub \
-          -J engineer@bastion \
-          appuser@app-1
-      ```
+      Одной командой `ssh -i ключ -J engineer@bastion ...` это не сделать: `-i`
+      действует только на конечный хост, а не на bastion.
 
-      Почему здесь `-J engineer@bastion` вместо `-J bastion`? Потому что на
-      jump-хосте тоже нужна аутентификация — и вы используете свой engineer-сертификат
-      для прохода через bastion. В реальности новый сотрудник использовал бы
-      свой сертификат на обоих этапах.
-
-      **5.** На app-1 создайте файл:
+      **5.** Подключитесь `ssh app-1-newhire` и создайте файл:
 
       ```bash
       echo "hello from newhire" > /home/appuser/hello-from-newhire.txt
+
+      cat /home/appuser/hello-from-newhire.txt
       ```
 
-      **6.** Попробуйте с сертификатом newhire зайти как root на app-1 — должно отказать:
+      **6.** Попробуйте тем же сертификатом зайти на app-1 под root — должно отказать:
 
       ```bash
-      ssh -i /tmp/newhire_id_ed25519 \
-          -o CertificateFile=/tmp/newhire_id_ed25519-cert.pub \
-          -o BatchMode=yes \
-          -J engineer@bastion \
-          root@app-1 echo FAIL 2>&1 | tail -3
+      ssh -o BatchMode=yes root@app-1-newhire whoami
       ```
 
       **7.** На bastion найдите в логе запись о входе с serial 1003:
@@ -965,22 +1046,23 @@ content:
       - **Certificate Authority иерархия** — root CA (offline), intermediate CA
         (online). Компрометация intermediate не требует перевыпуска root.
 
-    check:
-      - host: ca-host
-        description: |
-          Существует сертификат для newhire (или `/tmp/newhire_key-cert.pub`,
-          или аналогичный файл).
-          `ssh-keygen -L` на этом файле показывает principal `engineer`, serial 1003.
-      - host: app-1
-        description: |
-          `/home/appuser/hello-from-newhire.txt` существует.
-      - host: bastion
-        description: |
-          `grep 'serial 1003' /var/log/auth.log` возвращает хотя бы одну запись.
-      - host: workstation
-        description: |
-          Попытка `root@app-1` с сертификатом newhire завершается с ошибкой
-          (Permission denied или certificate not valid).
+      ## Упражнения
+
+      ```exercise
+      description: Файл нового сотрудника лежит на app-1
+      type: term
+      template:
+      cat \S*hello-from-newhire\.txt[\s\S]*\nhello from newhire
+      ```
+
+      ```exercise
+      description: Вход нового сотрудника виден в логе bastion
+      type: term
+      asset: bastion
+      template:
+      Accepted publickey for engineer .*serial 1003
+      ```
+
 
 environment:
   duration: 90
@@ -1020,22 +1102,25 @@ environment:
       setup: |
         # Каталог для CA-ключей — обучаемый сам нагенерит ключи
         mkdir -p /etc/ssh-ca
+        # Доступ обучаемого с workstation
+        mkdir -p -m 700 /root/.ssh
+        echo 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPDDzjGWaJ5pitdY1HEM4tRL0wqYlOz/D7jhyF03z2Ky lab@workstation' > /root/.ssh/authorized_keys
     - name: bastion
       image: ubuntu-sshd
       cpu: 200m
       memory: 128Mi
       disk: 1Gi
+      protocols:
+        - exec
       setup: |
         # Юзеры лабы
         useradd -m -s /bin/bash engineer
-        useradd -m -s /bin/bash appuser
         # Вход только по ключу; с "passwd -l" sshd без PAM отклоняет и ключи
         usermod -p '*' engineer
-        usermod -p '*' appuser
         # Унаследованные authorized_keys для всех (это то "плохое" состояние,
         # которое обучаемый будет исправлять)
         PUBKEY='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPDDzjGWaJ5pitdY1HEM4tRL0wqYlOz/D7jhyF03z2Ky lab@workstation'
-        for u in root engineer appuser; do
+        for u in root engineer; do
           home=$(getent passwd $u | cut -d: -f6)
           mkdir -p $home/.ssh
           echo "$PUBKEY" > $home/.ssh/authorized_keys
@@ -1043,15 +1128,13 @@ environment:
           chmod 700 $home/.ssh
           chmod 600 $home/.ssh/authorized_keys
         done
-        # Стартовый sshd_config — "до миграции"
-        sed -i 's/^#*PermitRootLogin.*/PermitRootLogin yes/' /etc/ssh/sshd_config
-        sed -i 's/^#*PubkeyAuthentication.*/PubkeyAuthentication yes/' /etc/ssh/sshd_config
-        kill -HUP 1
     - name: app-1
       image: ubuntu-sshd
       cpu: 200m
       memory: 128Mi
       disk: 1Gi
+      protocols:
+        - exec
       setup: |
         useradd -m -s /bin/bash appuser
         usermod -p '*' appuser
@@ -1064,6 +1147,3 @@ environment:
           chmod 700 $home/.ssh
           chmod 600 $home/.ssh/authorized_keys
         done
-        sed -i 's/^#*PermitRootLogin.*/PermitRootLogin yes/' /etc/ssh/sshd_config
-        sed -i 's/^#*PubkeyAuthentication.*/PubkeyAuthentication yes/' /etc/ssh/sshd_config
-        kill -HUP 1
