@@ -183,7 +183,7 @@ func TestSubscribeRealtimeReauthsOn401(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"token": token})
 	})
 
-	var postCalls int
+	var postCalls atomic.Int32
 	mux.HandleFunc("/api/realtime", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:
@@ -194,7 +194,7 @@ func TestSubscribeRealtimeReauthsOn401(t *testing.T) {
 			flusher.Flush()
 			<-r.Context().Done()
 		case http.MethodPost:
-			postCalls++
+			postCalls.Add(1)
 			if r.Header.Get("Authorization") != "tok2" {
 				w.WriteHeader(http.StatusUnauthorized)
 				return
@@ -216,20 +216,18 @@ func TestSubscribeRealtimeReauthsOn401(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 
+	connected := make(chan struct{})
 	go func() {
-		_ = c.SubscribeAttempts(ctx, func(string, AttemptRecord) {}, func(context.Context) {})
+		_ = c.SubscribeAttempts(ctx, func(string, AttemptRecord) {}, func(context.Context) { close(connected) })
 	}()
 
-	deadline := time.After(2 * time.Second)
-	for {
-		if postCalls == 2 && c.currentToken() == "tok2" {
-			return
-		}
-		select {
-		case <-deadline:
-			t.Fatalf("postCalls = %d, token = %q", postCalls, c.currentToken())
-		case <-time.After(10 * time.Millisecond):
-		}
+	select {
+	case <-connected:
+	case <-ctx.Done():
+		t.Fatal("timed out waiting for the subscription")
+	}
+	if got := postCalls.Load(); got != 2 || c.currentToken() != "tok2" {
+		t.Fatalf("postCalls = %d, token = %q", got, c.currentToken())
 	}
 }
 
