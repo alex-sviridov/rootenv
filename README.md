@@ -1,116 +1,113 @@
 # Rootenv
 
-> Self-hosted platform for on-demand, isolated Linux learning environments on Kubernetes. Runs on your own cluster, light on resources, with no external dependencies — bring your own labs and own your data.
+Hands-on Linux labs in the browser, on your own Kubernetes cluster.
 
-Rootenv provisions ephemeral lab environments on demand — each lab runs fully isolated, accessible through a browser-based terminal with built-in task tracking. Drop it onto your Kubernetes cluster, add your own labs, and run a full Linux training platform on hardware you control.
+A user picks a lab and gets a small set of Linux machines in seconds. The instructions are next to the terminal, and completed tasks are ticked off automatically. When the time is up, the machines are deleted.
 
 <!-- TODO: add demo.gif here -->
 
-## What it does
+- **Nothing to set up for users:** a browser is enough.
+- **Isolated:** a lab cannot reach other labs, the platform or the internet, and root in a lab is not root on the node.
+- **Your own content:** a lab is one YAML file with the instructions and the list of machines.
+- **Self-hosted:** the data stays in your cluster.
 
-- Click a lab → get a fully provisioned environment in seconds
-- Each lab is fully isolated: network policy, resource limits, user namespaces
-- Access via browser-based terminal — no local setup required
-- Labs are defined declaratively in YAML and loaded into the platform
-- Environments self-destruct after configurable TTL
+> Rootenv is a personal project under active development, not a hardened product. Anyone who can open the site can register and start labs.
 
-## Architecture
+## Try it on your computer
 
-Rootenv consists of the following services:
+You need Docker, [k3d](https://k3d.io), [Skaffold](https://skaffold.dev), `kubectl`, `helm`, Node.js and `make`.
 
-- **frontend** — web UI for browsing labs and launching environments
-- **backend** — REST API and lab metadata store (PocketBase)
-- **attempt-controller** — creates `LabEnvironment` objects in Kubernetes when a lab is provisioned, then syncs their status back to the database
-- **labenv-operator** — watches `LabEnvironment` objects and creates the pods, Service and NetworkPolicy of each lab
-- **relay-exec** — browser terminal: checks the user's access, then connects the WebSocket to a lab container through `kubectl exec`; shared by all labs
-- **relay-grader** — tracks completed tasks from the terminal output
+```bash
+make cluster     # once: creates a small Kubernetes cluster in Docker
+make dev         # builds and installs rootenv, and updates it when you change the code
+make frontend    # in a second terminal
+```
 
-See [docs/architecture.md](docs/architecture.md) for detailed design and trade-offs.
+Open http://localhost:5173 and register. The first build takes several minutes.
+
+`make cluster-delete` removes everything, including the database.
+
+## Install into a cluster
+
+You need Kubernetes 1.33 or newer and a Gateway (Gateway API) that serves your domain.
+
+1. Describe your cluster in `deploy/values.yaml`:
+
+   ```yaml
+   route:
+     enabled: true
+     parentRefs:
+       - {name: public, namespace: gateway}
+     hostnames: [rootenv.example.com]
+   ```
+
+2. Install:
+
+   ```bash
+   helm upgrade --install rootenv deploy/chart -n rootenv-infra --create-namespace -f deploy/values.yaml
+   ```
+
+The [chart's README](deploy/chart/README.md) has the full requirements, upgrades, passwords and removal.
+
+## Add your own lab
+
+Put a YAML file into `labs/definitions/`. The format is described in [labs/README.md](labs/README.md). `make dev` loads new labs into the local cluster.
+
+## How it works
 
 ```mermaid
 flowchart LR
-
-User[User Browser] --> Frontend
-
-Frontend --REST--> Backend
-Backend[(Backend)] --> attempt-controller
-attempt-controller --> Kubernetes_API
-Kubernetes_API --> labenv-operator
-labenv-operator --reconcile--> assets
-relay-exec --k8s exec--> assets
-relay-exec --check access--> Backend
-relay-exec --terminal\noutput--> relay-grader
-
-subgraph rootenv-labs
-assets@{ shape: procs, label: "Lab Pods\n(assets)"}
-end
-
-Frontend --[WebSocket]\nterminal--> relay-exec
-relay-grader --[WebSocket]\nassertion\nresults--> Frontend
+    Browser -->|web UI| frontend
+    Browser -->|accounts, labs| backend
+    Browser -->|terminal| relay-exec
+    relay-grader -->|completed tasks| Browser
+    relay-exec -->|terminal output| relay-grader
+    backend -->|started labs| attempt-controller
+    attempt-controller --> labenv-operator
+    labenv-operator -->|creates| lab[Lab machines]
+    relay-exec -->|shell| lab
 ```
 
-## Tech stack
-
-- **Kubernetes** — orchestration and isolation primitives (NetworkPolicies, RBAC, user namespaces)
-- **Go** — all the services
-- **PocketBase** — `backend` (embedded DB + REST API)
-- **Vue.js** — `frontend` (JS)
-- **Skaffold** — development workflow
-
-## Quickstart
-
-Rootenv installs into a Kubernetes cluster you already have.
-
-See the [chart's README](deploy/chart/README.md) for requirements, installation, upgrades and settings. In short:
-
-```bash
-helm upgrade --install rootenv deploy/chart -n rootenv-infra --create-namespace -f deploy/values.yaml
-```
-
-### Deploy from source
-
-You need `kubectl`, `helm`, `make`, Docker and [Skaffold](https://skaffold.dev).
-
-```bash
-cp .env.default .env      # set KUBE_CONTEXT, and SANDBOX_REPO if you push images
-vi deploy/values.yaml     # settings of your cluster, see the chart's README
-```
-
-| Command | What it does |
+| Service | What it does |
 |---|---|
-| `make dev` | builds images locally and deploys them; the cluster must see your local images |
-| `make dev-polling` | same, and redeploys on every change |
-| `make sandbox` | builds images, pushes them to `SANDBOX_REPO` and deploys; run `docker login` first |
+| `frontend` | Web interface (Vue.js) |
+| `backend` | Accounts, labs and history (PocketBase) |
+| `attempt-controller` | Notices that a user started or stopped a lab and tells Kubernetes |
+| `labenv-operator` | Creates and deletes the machines of a lab |
+| `relay-exec` | Connects the browser terminal to a machine |
+| `relay-grader` | Recognises completed tasks in the terminal output |
 
-Each one refuses to run unless the current kubectl context is `KUBE_CONTEXT`.
+More in [docs/architecture.md](docs/architecture.md); the reasons behind the main decisions are in [docs/adr](docs/adr).
 
-## Repository layout
+## Development
 
-```
-.
-├── services/        # platform services 
-├── deploy/chart/    # Helm chart
-├── labs/            # lab definitions (YAML) and lab base images
-│   ├── definitions/ # YAML lab definitions to be loaded into the backend
-│   └── images/      # Dockerfiles for lab base images
-├── scripts/         # operational scripts
-├── docs/            # architecture and operational documentation
-├── skaffold.yaml    # development workflow
+`make dev` is all you need for daily work. The PocketBase dashboard is at http://localhost:5173/_/. The login is `admin@rootenv.local`, and this command prints the password:
+
+```bash
+kubectl --context k3d-rootenv -n rootenv-infra get secret rootenv-credentials -o jsonpath='{.data.admin-password}' | base64 -d
 ```
 
-## Status
+Use k3d, not kind: kind cannot run the user namespaces that isolate labs.
 
-This is an active personal project exploring patterns in self-service infrastructure, multi-tenant isolation on Kubernetes, and ephemeral environment management. Not production-hardened.
+To run your code in a remote cluster, fill in `.env` (copy it from `.env.default`) and `deploy/values.yaml`, log in to your registry and run `make sandbox`. It builds and pushes the images and installs them.
 
-## Roadmap
+| Folder | Contents |
+|---|---|
+| `services/` | Source code of the services |
+| `labs/` | Labs, their machine images and tests |
+| `deploy/chart/` | Helm chart |
+| `scripts/` | Loading labs and other tools |
+| `docs/` | Architecture and decisions |
 
-Tracked in [GitHub Issues](../../issues). Major directions:
+## Plans
 
-- VM-based labs with Kata Containers
-- Lab content for variosus certification tracks
-- Hybrid deployment model: on-prem Kubernetes runtime with AWS-based backup, observability, and DR
-- Centralized observability via Prometheus + Grafana
+- Labs in virtual machines with Kata Containers
+- More labs for certification exams
+- Monitoring with Prometheus and Grafana
+- Backups and disaster recovery in AWS
+
+Details are in [GitHub Issues](../../issues).
 
 ## License
 
-[GNUv3](LICENSE)
+[GPLv3](LICENSE)
