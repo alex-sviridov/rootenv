@@ -48,7 +48,7 @@ One record per lab run per user.
 | user | relation → users | |
 | lab | relation → labs | |
 | lab_name | text | copied from `labs.title` at provision time by before-create hook |
-| current_state | select | `new` → `provisioning` → `provisioned` → `decommissioning` → `decommissioned`; written by attempt-controller upstream reconciler |
+| current_state | select | `new` → `provisioning` → `provisioned` → `decommissioning` → `decommissioned`; `failed` when an asset stopped or the lab is invalid, stays active until decommissioned; written by attempt-controller upstream reconciler |
 | desired_state | select | `provisioned` \| `decommissioned`; set by user action |
 | expires_at | date | set by upstream reconciler when `LabEnvironment.Status.ExpiresAt` first appears; written once |
 | assets | json | array of `{name, state, status, protocols}` written by upstream reconciler from `LabEnvironment.Status.Assets` |

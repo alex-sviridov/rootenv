@@ -17,7 +17,7 @@ The operator works in one namespace and has no cluster-wide permissions. Its Rol
 | `Pending` | no pod is ready yet; reason `NoCapacity` on an asset means that the namespace quota is full, and the operator keeps trying |
 | `Degraded` | some pods are ready |
 | `Ready` | all pods are ready |
-| `Failed` | the lab has an invalid limit or exceeds the limit for one lab |
+| `Failed` | a pod stopped, for example because its `setup` script failed, or the lab has an invalid or too high limit; the `Ready` condition tells which |
 
 `status.passedExercises` belongs to relay-grader. The operator does not change it.
 

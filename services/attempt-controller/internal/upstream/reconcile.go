@@ -92,6 +92,8 @@ func phaseToState(phase string) string {
 	switch phase {
 	case "Ready":
 		return "provisioned"
+	case "Failed":
+		return "failed"
 	case "Terminating":
 		// optimistic removal - mark as decommissioned when stil terminating
 		return "decommissioned"
@@ -103,8 +105,10 @@ func phaseToState(phase string) string {
 // assetPhaseToState maps AssetStatus.Phase to the assets.state select value.
 func assetPhaseToState(phase string) string {
 	switch phase {
-	case "Running", "Succeeded":
+	case "Running":
 		return "provisioned"
+	case "Failed", "Succeeded": // the pod stopped and will not be restarted
+		return "failed"
 	case "Pending":
 		return "provisioning"
 	case "Terminating":

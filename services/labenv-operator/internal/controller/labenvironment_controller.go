@@ -210,10 +210,19 @@ func isPodReady(pod *corev1.Pod) bool {
 	return false
 }
 
+// isStopped reports whether the asset's pod ended. Pods are never restarted, so this is final.
+// A failed setup script can also end in Succeeded: sshd, for example, exits with 0 when stopped.
+func isStopped(asset labv1alpha1.AssetStatus) bool {
+	return asset.Phase == string(corev1.PodFailed) || asset.Phase == string(corev1.PodSucceeded)
+}
+
 // summarize derives the overall status from the status of the assets.
 func summarize(env *labv1alpha1.LabEnvironment) {
-	var waiting []string
+	var waiting, stopped []string
 	for _, asset := range env.Status.Assets {
+		if isStopped(asset) {
+			stopped = append(stopped, strings.TrimSpace(asset.Name+" "+asset.Reason))
+		}
 		if !asset.Ready {
 			waiting = append(waiting, strings.TrimSpace(asset.Name+" "+asset.Reason))
 		}
@@ -224,6 +233,11 @@ func summarize(env *labv1alpha1.LabEnvironment) {
 	env.Status.ReadyAssets = ready
 	env.Status.Ready = fmt.Sprintf("%d/%d", ready, total)
 
+	if len(stopped) > 0 {
+		env.Status.Phase = phaseFailed
+		setReadyCondition(env, metav1.ConditionFalse, "AssetsStopped", "stopped: "+strings.Join(stopped, ", "))
+		return
+	}
 	if len(waiting) == 0 {
 		env.Status.Phase = phaseReady
 		setReadyCondition(env, metav1.ConditionTrue, "AllAssetsReady", "all assets are ready")
