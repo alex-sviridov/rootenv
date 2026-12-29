@@ -89,6 +89,13 @@ func TestPodExecURL(t *testing.T) {
 			podName:   "pod",
 			want:      "https://apiserver:6443/k8s/cluster/api/v1/namespaces/ns/pods/pod/exec?command=%2Fbin%2Fsh&stderr=true&stdin=true&stdout=true&tty=true",
 		},
+		{
+			name:      "pod name cannot escape its path segment",
+			host:      "https://apiserver",
+			namespace: "ns",
+			podName:   "a-mine-x/../a-other-bastion",
+			want:      "https://apiserver/api/v1/namespaces/ns/pods/a-mine-x%2F..%2Fa-other-bastion/exec?command=%2Fbin%2Fsh&stderr=true&stdin=true&stdout=true&tty=true",
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

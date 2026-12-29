@@ -4,8 +4,8 @@ import (
 	"context"
 	"encoding/binary"
 	"io"
-	"log/slog"
 
+	"github.com/alexsviridov/linuxlab/relay/pkg/relaybase"
 	"github.com/coder/websocket"
 	"k8s.io/client-go/tools/remotecommand"
 )
@@ -15,42 +15,35 @@ type Execer interface {
 	Exec(ctx context.Context, namespace, podName string, stdin io.Reader, stdout, stderr io.Writer, resize <-chan remotecommand.TerminalSize) error
 }
 
-// forwarder abstracts Forwarder.Send so Backend can be tested without a real
-// network connection. *Forwarder satisfies this interface.
-type forwarder interface {
-	Send(asset string, data []byte)
-}
-
 // Backend implements relaybase.Backend using kubectl exec.
-// assetName == pod name — the operator ensures this invariant.
 type Backend struct {
-	Namespace string
-	Execer    Execer
-	Forwarder forwarder    // optional; nil means grading is disabled for this instance
-	Log       *slog.Logger // defaults to slog.Default() if nil
+	Namespace  string
+	Execer     Execer
+	GraderAddr string // empty disables forwarding output to relay-grader
 }
 
-func (b *Backend) logger() *slog.Logger {
-	if b.Log != nil {
-		return b.Log
-	}
-	return slog.Default()
+// podName must match the names labenv-operator gives to lab pods. The attempt ID
+// comes from an authorized session, which is what keeps users in their own lab.
+func podName(s relaybase.Session) string {
+	return "a-" + s.AttemptID + "-" + s.Asset
 }
 
-// Serve proxies WebSocket ↔ kubectl exec stream for the named asset.
-func (b *Backend) Serve(ctx context.Context, conn *websocket.Conn, assetName, userID string) error {
+// Serve proxies WebSocket ↔ kubectl exec stream for the session's asset.
+func (b *Backend) Serve(ctx context.Context, conn *websocket.Conn, s relaybase.Session) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	log := b.logger().With("asset", assetName, "user_id", userID, "namespace", b.Namespace)
+	forwarder := NewForwarder(b.GraderAddr, s.AttemptID, s.Asset)
+	defer forwarder.Close()
 
 	stdinR, stdinW := io.Pipe()
+	defer func() { _ = stdinR.Close() }() // unblocks the reader below if exec ends first
 	stdoutR, stdoutW := io.Pipe()
 	resizeCh := make(chan remotecommand.TerminalSize, 1)
 
 	execDone := make(chan error, 1)
 	go func() {
-		err := b.Execer.Exec(ctx, b.Namespace, assetName, stdinR, stdoutW, io.Discard, resizeCh)
+		err := b.Execer.Exec(ctx, b.Namespace, podName(s), stdinR, stdoutW, io.Discard, resizeCh)
 		execDone <- err
 		_ = stdoutW.Close()
 	}()
@@ -66,9 +59,7 @@ func (b *Backend) Serve(ctx context.Context, conn *websocket.Conn, assetName, us
 				if werr := conn.Write(ctx, websocket.MessageBinary, buf[:n]); werr != nil {
 					return
 				}
-				if b.Forwarder != nil {
-					b.Forwarder.Send(assetName, buf[:n])
-				}
+				forwarder.Send(buf[:n])
 			}
 			if err != nil {
 				return
@@ -90,7 +81,6 @@ func (b *Backend) Serve(ctx context.Context, conn *websocket.Conn, assetName, us
 			if len(data) == 5 && data[0] == 0x01 {
 				cols := binary.LittleEndian.Uint16(data[1:3])
 				rows := binary.LittleEndian.Uint16(data[3:5])
-				log.Debug("resize", "cols", cols, "rows", rows)
 				select {
 				case resizeCh <- remotecommand.TerminalSize{Width: cols, Height: rows}:
 				default: // drop if buffer full (last resize wins during burst)
@@ -105,8 +95,5 @@ func (b *Backend) Serve(ctx context.Context, conn *websocket.Conn, assetName, us
 
 	err := <-execDone
 	<-stdoutDone
-	if err != nil {
-		log.Error("exec session ended with error", "err", err)
-	}
 	return err
 }

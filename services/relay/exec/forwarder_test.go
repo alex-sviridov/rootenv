@@ -1,115 +1,90 @@
 package exec_test
 
 import (
-	"bufio"
-	"encoding/json"
+	"io"
 	"net"
-	"runtime"
 	"testing"
 	"time"
 
 	relayexec "github.com/alexsviridov/linuxlab/relay/exec"
 )
 
-func TestForwarder_Send_never_blocks_when_unreachable(t *testing.T) {
-	f := relayexec.NewForwarder("127.0.0.1:1", nil) // port 1: nothing listens there
-	defer f.Close()
-
-	done := make(chan struct{})
-	go func() {
-		for i := 0; i < 1000; i++ {
-			f.Send("main", []byte("line\n"))
-		}
-		close(done)
-	}()
-
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("Send blocked for 2s while forwarder is unreachable — must be non-blocking")
-	}
-}
-
-func TestForwarder_Send_noop_when_addr_empty(t *testing.T) {
-	f := relayexec.NewForwarder("", nil)
-	defer f.Close()
-
-	done := make(chan struct{})
-	go func() {
-		f.Send("main", []byte("line\n"))
-		close(done)
-	}()
-
-	select {
-	case <-done:
-	case <-time.After(1 * time.Second):
-		t.Fatal("Send blocked with empty addr — no-op forwarder must return immediately")
-	}
-}
-
-func TestForwarder_Close_waits_for_background_goroutine_to_exit(t *testing.T) {
-	before := runtime.NumGoroutine()
-
-	// 10.255.255.1 is a non-routable address: net.DialTimeout will sit
-	// blocked for the full 5s timeout instead of failing fast, so Close()
-	// is very likely called while run() is inside DialTimeout.
-	f := relayexec.NewForwarder("10.255.255.1:81", nil)
-
-	// Give run() a moment to enter its first DialTimeout call.
-	time.Sleep(50 * time.Millisecond)
-
-	f.Close()
-
-	// If Close() returned without waiting for run() to exit, the extra
-	// goroutine could still be blocked in DialTimeout right now. Poll
-	// briefly for the goroutine count to settle back to its pre-test level
-	// to confirm run() has actually stopped, rather than trusting a single
-	// racy snapshot.
-	deadline := time.Now().Add(200 * time.Millisecond)
-	for runtime.NumGoroutine() > before && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
-	}
-	after := runtime.NumGoroutine()
-	if after > before {
-		t.Fatalf("goroutine count did not return to baseline after Close(): before=%d after=%d — run() may still be running", before, after)
-	}
-}
-
-func TestForwarder_delivers_to_listening_server(t *testing.T) {
+func listen(t *testing.T) net.Listener {
+	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("listen: %v", err)
 	}
-	defer func() { _ = ln.Close() }()
+	t.Cleanup(func() { _ = ln.Close() })
+	return ln
+}
 
-	received := make(chan string, 1)
-	go func() {
-		conn, err := ln.Accept()
-		if err != nil {
-			return
-		}
-		defer func() { _ = conn.Close() }()
-		scanner := bufio.NewScanner(conn)
-		if scanner.Scan() {
-			received <- scanner.Text()
-		}
-	}()
+// receive returns everything sent over the next connection until it closes.
+func receive(t *testing.T, ln net.Listener) string {
+	t.Helper()
+	_ = ln.(*net.TCPListener).SetDeadline(time.Now().Add(3 * time.Second))
+	conn, err := ln.Accept()
+	if err != nil {
+		t.Fatalf("accept: %v", err)
+	}
+	defer func() { _ = conn.Close() }()
+	_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+	data, err := io.ReadAll(conn)
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	return string(data)
+}
 
-	f := relayexec.NewForwarder(ln.Addr().String(), nil)
-	defer f.Close()
+func TestForwarder_sends_header_then_raw_output(t *testing.T) {
+	ln := listen(t)
+	f := relayexec.NewForwarder(ln.Addr().String(), "attempt1", "main")
+	f.Send([]byte("one\n"))
+	f.Send([]byte{0xff, 0x00, '\n'}) // not valid UTF-8, must arrive unchanged
+	f.Close()
 
-	f.Send("main", []byte("hello\n"))
+	want := "{\"asset\":\"main\",\"attempt\":\"attempt1\"}\none\n\xff\x00\n"
+	if got := receive(t, ln); got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
 
-	select {
-	case line := <-received:
-		var msg map[string]string
-		if err := json.Unmarshal([]byte(line), &msg); err != nil {
-			t.Fatalf("unmarshal: %v", err)
-		}
-		if msg["asset"] != "main" || msg["data"] != "hello\n" {
-			t.Errorf("got %+v, want asset=main data=%q", msg, "hello\n")
-		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("forwarder never delivered the message")
+func TestForwarder_Send_copies_data(t *testing.T) {
+	ln := listen(t)
+	f := relayexec.NewForwarder(ln.Addr().String(), "attempt1", "main")
+	buf := []byte("aaa\n")
+	f.Send(buf)
+	copy(buf, "bbb\n")
+	f.Close()
+
+	want := "{\"asset\":\"main\",\"attempt\":\"attempt1\"}\naaa\n"
+	if got := receive(t, ln); got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestForwarder_never_blocks(t *testing.T) {
+	silent := listen(t) // accepts connections in the kernel, never reads
+	for name, addr := range map[string]string{
+		"disabled":    "",
+		"unreachable": "127.0.0.1:1",
+		"not reading": silent.Addr().String(),
+	} {
+		t.Run(name, func(t *testing.T) {
+			done := make(chan struct{})
+			go func() {
+				f := relayexec.NewForwarder(addr, "attempt1", "main")
+				for range 1000 {
+					f.Send(make([]byte, 32*1024))
+				}
+				f.Close()
+				close(done)
+			}()
+			select {
+			case <-done:
+			case <-time.After(2 * time.Second):
+				t.Fatal("Send or Close blocked")
+			}
+		})
 	}
 }

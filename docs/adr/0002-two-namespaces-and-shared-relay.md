@@ -1,6 +1,6 @@
 # ADR 0002: Two namespaces and a shared relay
 
-- **Status:** accepted, not implemented
+- **Status:** accepted, partly implemented
 - **Date:** 2026-12-29
 
 ## Context
@@ -23,7 +23,7 @@ The operator creates a namespace for every lab attempt, with its own `relay-exec
 - `relay-exec` and `relay-grader` are shared by all attempts and run in `rootenv-infra`.
 - The relay validates the session cookie and the attempt owner against PocketBase itself. `relay-authenticator` is removed.
 - `relay-exec` runs two or more replicas without sticky sessions. On update, an old pod stops taking connections and exits when its last terminal closes. The drain timeout is configurable and covers the longest lab.
-- `relay-grader` keeps its state in memory, so it runs as one replica with the `Recreate` strategy. Passed exercises are saved outside the process so that they survive a restart.
+- `relay-grader` keeps its state in memory, so it runs as one replica with the `Recreate` strategy. Passed exercises are saved to `status.passedExercises` of the `LabEnvironment` so that they survive a restart.
 
 ## Alternatives
 
@@ -45,6 +45,11 @@ This may be needed if the platform opens to untrusted users. To keep the change 
 - an optional `RELAY_ATTEMPT_ID` limits a relay to one attempt;
 - access checks stay inside the relay;
 - pod names stay predictable, so that a Role can list them in `resourceNames`.
+
+## Implementation status
+
+- Done: the shared relay with its own access checks.
+- To do: the operator, the CRD and the deployment. The new relay does not work with the current operator, so they must be released together. `relay-authenticator` is removed in the same step.
 
 ## To verify
 

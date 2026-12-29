@@ -39,8 +39,6 @@ export function useExecRelayConnection(attemptId, assetName) {
     ws.binaryType = 'arraybuffer'
 
     ws.onopen = () => {
-      ws.send(pb.authStore.token)
-
       terminal.onData((data) => {
         if (ws && ws.readyState === WebSocket.OPEN) {
           ws.send(data)

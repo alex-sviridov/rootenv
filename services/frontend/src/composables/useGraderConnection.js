@@ -17,10 +17,6 @@ export function useGraderConnection(attemptId) {
     document.cookie = `pb_auth=${pb.authStore.token}; SameSite=Strict; path=/${isSecure ? '; Secure' : ''}`
     ws = new WebSocket(url)
 
-    ws.onopen = () => {
-      ws.send(pb.authStore.token)
-    }
-
     ws.onmessage = (e) => {
       try {
         grades.value = JSON.parse(e.data)

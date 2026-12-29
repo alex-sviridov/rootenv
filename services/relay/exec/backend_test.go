@@ -6,14 +6,16 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	relayexec "github.com/alexsviridov/linuxlab/relay/exec"
+	"github.com/alexsviridov/linuxlab/relay/pkg/relaybase"
 	"github.com/coder/websocket"
 	"k8s.io/client-go/tools/remotecommand"
 )
+
+var testSession = relaybase.Session{UserID: "user1", AttemptID: "attempt1", Asset: "workstation"}
 
 type fakeExecer struct {
 	output []byte
@@ -29,7 +31,7 @@ func (f *fakeExecer) Exec(ctx context.Context, namespace, podName string, stdin 
 func TestBackend_routes_output_to_websocket(t *testing.T) {
 	fb := &fakeExecer{output: []byte("hello from pod")}
 	b := &relayexec.Backend{
-		Namespace: "rootenv-lab-atm_123",
+		Namespace: "rootenv-labs",
 		Execer:    fb,
 	}
 
@@ -39,7 +41,7 @@ func TestBackend_routes_output_to_websocket(t *testing.T) {
 			t.Errorf("accept: %v", err)
 			return
 		}
-		_ = b.Serve(r.Context(), conn, "workstation", "usr_abc")
+		_ = b.Serve(r.Context(), conn, testSession)
 	}))
 	defer srv.Close()
 
@@ -64,7 +66,7 @@ func TestBackend_routes_output_to_websocket(t *testing.T) {
 func TestBackend_resize_frame_does_not_crash(t *testing.T) {
 	fb := &fakeExecer{}
 	b := &relayexec.Backend{
-		Namespace: "rootenv-lab-atm_123",
+		Namespace: "rootenv-labs",
 		Execer:    fb,
 	}
 
@@ -75,7 +77,7 @@ func TestBackend_resize_frame_does_not_crash(t *testing.T) {
 			t.Errorf("accept: %v", err)
 			return
 		}
-		_ = b.Serve(r.Context(), conn, "workstation", "usr_abc")
+		_ = b.Serve(r.Context(), conn, testSession)
 		close(done)
 	}))
 	defer srv.Close()
@@ -104,104 +106,45 @@ func TestBackend_resize_frame_does_not_crash(t *testing.T) {
 	}
 }
 
-type recordingForwarder struct {
-	mu    sync.Mutex
-	sends []struct {
-		asset string
-		data  string
-	}
+type targetExecer struct{ target chan string }
+
+func (e *targetExecer) Exec(_ context.Context, namespace, podName string, _ io.Reader, _, _ io.Writer, _ <-chan remotecommand.TerminalSize) error {
+	e.target <- namespace + "/" + podName
+	return nil
 }
 
-func (f *recordingForwarder) Send(asset string, data []byte) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.sends = append(f.sends, struct {
-		asset string
-		data  string
-	}{asset, string(data)})
-}
-
-func TestBackend_forwards_stdout_chunks_to_forwarder(t *testing.T) {
-	fb := &fakeExecer{output: []byte("hello from pod")}
-	fwd := &recordingForwarder{}
-	b := &relayexec.Backend{
-		Namespace: "rootenv-lab-atm_123",
-		Execer:    fb,
-		Forwarder: fwd,
-	}
-
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
-		if err != nil {
-			t.Errorf("accept: %v", err)
-			return
-		}
-		_ = b.Serve(r.Context(), conn, "workstation", "usr_abc")
-	}))
+func TestBackend_execs_into_the_pod_of_the_session_attempt(t *testing.T) {
+	ex := &targetExecer{target: make(chan string, 1)}
+	_, srv := newTestBackend(ex)
 	defer srv.Close()
-
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-
-	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+"/", nil)
-	if err != nil {
-		t.Fatalf("dial: %v", err)
-	}
+	conn := dialTest(t, srv)
 	defer func() { _ = conn.CloseNow() }()
 
-	if _, _, err := conn.Read(ctx); err != nil {
-		t.Fatalf("read: %v", err)
-	}
-
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		fwd.mu.Lock()
-		n := len(fwd.sends)
-		fwd.mu.Unlock()
-		if n > 0 {
-			break
+	select {
+	case got := <-ex.target:
+		if want := "test-ns/a-attempt1-workstation"; got != want {
+			t.Errorf("exec target: got %q, want %q", got, want)
 		}
-		time.Sleep(10 * time.Millisecond)
-	}
-
-	fwd.mu.Lock()
-	defer fwd.mu.Unlock()
-	if len(fwd.sends) == 0 {
-		t.Fatal("expected at least one forwarded chunk")
-	}
-	if fwd.sends[0].asset != "workstation" || fwd.sends[0].data != "hello from pod" {
-		t.Errorf("got %+v, want asset=workstation data=%q", fwd.sends[0], "hello from pod")
+	case <-time.After(2 * time.Second):
+		t.Fatal("exec was not called")
 	}
 }
 
-func TestBackend_nil_forwarder_does_not_panic(t *testing.T) {
-	fb := &fakeExecer{output: []byte("hello from pod")}
-	b := &relayexec.Backend{
-		Namespace: "rootenv-lab-atm_123",
-		Execer:    fb,
-		// Forwarder intentionally nil
-	}
-
+func TestBackend_forwards_output_to_grader(t *testing.T) {
+	ln := listen(t)
+	b := &relayexec.Backend{Namespace: "ns", Execer: &fakeExecer{output: []byte("hello\n")}, GraderAddr: ln.Addr().String()}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+		conn, err := websocket.Accept(w, r, nil)
 		if err != nil {
-			t.Errorf("accept: %v", err)
 			return
 		}
-		_ = b.Serve(r.Context(), conn, "workstation", "usr_abc")
+		_ = b.Serve(r.Context(), conn, testSession)
 	}))
 	defer srv.Close()
-
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-
-	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+"/", nil)
-	if err != nil {
-		t.Fatalf("dial: %v", err)
-	}
+	conn := dialTest(t, srv)
 	defer func() { _ = conn.CloseNow() }()
 
-	if _, msg, err := conn.Read(ctx); err != nil || string(msg) != "hello from pod" {
-		t.Fatalf("read: %v, msg=%q", err, msg)
+	if got, want := receive(t, ln), "{\"asset\":\"workstation\",\"attempt\":\"attempt1\"}\nhello\n"; got != want {
+		t.Errorf("grader received %q, want %q", got, want)
 	}
 }
