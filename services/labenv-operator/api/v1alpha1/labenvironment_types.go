@@ -68,7 +68,8 @@ type Asset struct {
 	// Protocols is a list of protocols that should be enabled for this asset, e.g. ["ssh", "http"].
 	// +kubebuilder:validation:items:Enum=exec;http
 	Protocols []string `json:"protocols,omitempty"`
-	// Setup is an optional script that should be executed to set up the asset after it is provisioned.
+	// Setup is an optional shell script that runs as the image's user right after the container
+	// starts. The asset is not ready until it succeeds; any failed command stops the asset.
 	Setup string `json:"setup,omitempty"`
 }
 

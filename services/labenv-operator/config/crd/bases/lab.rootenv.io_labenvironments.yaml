@@ -107,8 +107,9 @@ spec:
                         type: string
                       type: array
                     setup:
-                      description: Setup is an optional script that should be executed
-                        to set up the asset after it is provisioned.
+                      description: |-
+                        Setup is an optional shell script that runs as the image's user right after the container
+                        starts. The asset is not ready until it succeeds; any failed command stops the asset.
                       type: string
                   required:
                   - image

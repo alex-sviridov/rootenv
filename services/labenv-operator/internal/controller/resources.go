@@ -117,13 +117,26 @@ func newPod(env *labv1alpha1.LabEnvironment, asset labv1alpha1.Asset, clusterDom
 				Name:            "main",
 				Image:           image,
 				ImagePullPolicy: corev1.PullIfNotPresent,
-				Command:         []string{"sleep", "infinity"},
-				Resources:       corev1.ResourceRequirements{Limits: limits},
+				// Keeps images whose command is a shell, such as "ubuntu", from exiting.
+				Stdin:     true,
+				Lifecycle: setupHook(asset.Setup),
+				Resources: corev1.ResourceRequirements{Limits: limits},
 			}},
 		},
 	}
 	pod.Labels["rootenv.io/asset"] = asset.Name
 	return pod, nil
+}
+
+// setupHook runs the setup script next to the image's own command. The pod does not become
+// ready until the script succeeds, and is stopped if it fails.
+func setupHook(script string) *corev1.Lifecycle {
+	if script == "" {
+		return nil
+	}
+	return &corev1.Lifecycle{PostStart: &corev1.LifecycleHandler{
+		Exec: &corev1.ExecAction{Command: []string{"/bin/sh", "-ec", script}},
+	}}
 }
 
 func assetLimits(asset labv1alpha1.Asset) (corev1.ResourceList, error) {

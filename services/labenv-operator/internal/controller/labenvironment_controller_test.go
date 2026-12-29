@@ -138,17 +138,26 @@ var _ = Describe("LabEnvironment operator", Ordered, func() {
 	}
 
 	It("creates isolated pods that reach each other by short names", func() {
-		env := newEnv("shape1", asset("bastion"), asset("app-1"))
+		bastion := asset("bastion")
+		bastion.Setup = "useradd engineer"
+		env := newEnv("shape1", bastion, asset("app-1"))
 		Expect(k8sClient.Create(ctx, env)).To(Succeed())
 
 		pod := getPod("a-shape1-bastion")
-		getPod("a-shape1-app-1")
+		app := getPod("a-shape1-app-1")
 		Expect(pod.Spec.Hostname).To(Equal("bastion"))
 		Expect(pod.Spec.Subdomain).To(Equal("a-shape1"))
 		Expect(pod.Spec.DNSConfig.Searches).To(ConsistOf("a-shape1.rootenv-labs.svc.cluster.test"))
 		Expect(*pod.Spec.AutomountServiceAccountToken).To(BeFalse())
 		Expect(*pod.Spec.HostUsers).To(BeFalse())
 		Expect(*pod.Spec.EnableServiceLinks).To(BeFalse())
+
+		By("running the image's own command and the setup script")
+		main := pod.Spec.Containers[0]
+		Expect(main.Command).To(BeEmpty())
+		Expect(main.Stdin).To(BeTrue())
+		Expect(main.Lifecycle.PostStart.Exec.Command).To(Equal([]string{"/bin/sh", "-ec", "useradd engineer"}))
+		Expect(app.Spec.Containers[0].Lifecycle).To(BeNil())
 
 		var svc corev1.Service
 		Expect(k8sClient.Get(ctx, key("a-shape1"), &svc)).To(Succeed())
