@@ -152,9 +152,9 @@ func TestBackend_resize_decoded(t *testing.T) {
 	}
 }
 
-// TestBackend_resize_burst_drops_extra verifies that when the resize channel is
-// full, subsequent resize frames are dropped rather than blocking.
-func TestBackend_resize_burst_drops_extra(t *testing.T) {
+// TestBackend_resize_burst_keeps_the_last verifies that sizes nobody has read yet are
+// replaced by newer ones and never block the terminal.
+func TestBackend_resize_burst_keeps_the_last(t *testing.T) {
 	// slowExecer never reads from resize until unblocked, so the channel fills.
 	slow := &slowResizeExecer{unblock: make(chan struct{}), done: make(chan struct{})}
 	_, srv := newTestBackend(slow)
@@ -168,7 +168,6 @@ func TestBackend_resize_burst_drops_extra(t *testing.T) {
 		t.Fatalf("dial: %v", err)
 	}
 
-	// Send 3 resize frames — channel capacity is 1, so 2 must be dropped without blocking.
 	for i := range 3 {
 		cols := uint16(80 + i)
 		frame := []byte{0x01, byte(cols), 0, 24, 0}
@@ -177,16 +176,21 @@ func TestBackend_resize_burst_drops_extra(t *testing.T) {
 		}
 	}
 
-	// Unblock the execer first, then close — Serve must return promptly (no deadlock).
+	// The ping is answered only after all frames before it have been read.
+	go func() { _, _, _ = conn.Read(ctx) }()
+	if err := conn.Ping(ctx); err != nil {
+		t.Fatalf("ping: %v", err)
+	}
 	close(slow.unblock)
-	// Give the execer a moment to consume the pending resize before disconnecting.
-	time.Sleep(20 * time.Millisecond)
 	_ = conn.CloseNow()
 
 	select {
 	case <-slow.done:
 	case <-ctx.Done():
 		t.Fatal("deadlock: Serve blocked on full resize channel")
+	}
+	if len(slow.sizes) != 1 || slow.sizes[0].Width != 82 {
+		t.Errorf("got sizes %v, want only the last one, 82 columns", slow.sizes)
 	}
 }
 
@@ -292,7 +296,38 @@ func TestBackend_ws_disconnect_unblocks_serve(t *testing.T) {
 	}
 }
 
+// TestBackend_ws_disconnect_stops_output verifies that a program which never stops printing
+// does not keep the session open after the browser is gone.
+func TestBackend_ws_disconnect_stops_output(t *testing.T) {
+	done := make(chan struct{})
+	b := &relayexec.Backend{Namespace: "ns", Execer: noisyExecer{}}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, _ := websocket.Accept(w, r, nil)
+		_ = b.Serve(r.Context(), conn, testSession)
+		close(done)
+	}))
+	defer srv.Close()
+
+	_ = dialTest(t, srv).CloseNow()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("Serve did not return after WebSocket disconnect")
+	}
+}
+
 // --- helpers ---
+
+// noisyExecer prints until its output is closed.
+type noisyExecer struct{}
+
+func (noisyExecer) Exec(_ context.Context, _, _ string, _ io.Reader, stdout, _ io.Writer, _ <-chan remotecommand.TerminalSize) error {
+	for {
+		if _, err := stdout.Write([]byte("spam\n")); err != nil {
+			return err
+		}
+	}
+}
 
 // blockingExecer drains resize then signals completion; used to capture resize events.
 type blockingExecer struct {
@@ -327,6 +362,7 @@ func (e *stdinCaptureExecer) Exec(_ context.Context, _, _ string, stdin io.Reade
 
 // slowResizeExecer blocks reading from resize until unblocked.
 type slowResizeExecer struct {
+	sizes   []remotecommand.TerminalSize
 	unblock chan struct{}
 	done    chan struct{}
 }
@@ -338,7 +374,8 @@ func (e *slowResizeExecer) Exec(ctx context.Context, _, _ string, stdin io.Reade
 	case <-e.unblock:
 	case <-ctx.Done():
 	}
-	for range resize {
+	for size := range resize {
+		e.sizes = append(e.sizes, size)
 	}
 	return nil
 }

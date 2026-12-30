@@ -49,6 +49,16 @@ export function useTerminalConnection(attemptId, assetName, protocol) {
     else fitAddon.fit()
   }
 
+  function sendSize() {
+    if (ws.readyState !== WebSocket.OPEN) return
+    const buf = new ArrayBuffer(5)
+    const view = new DataView(buf)
+    view.setUint8(0, 0x01)
+    view.setUint16(1, terminal.cols, true)
+    view.setUint16(3, terminal.rows, true)
+    ws.send(buf)
+  }
+
   function connect() {
     ws = openRelay(`${protocol}/${attemptId}/${assetName}`)
     ws.binaryType = 'arraybuffer'
@@ -60,18 +70,9 @@ export function useTerminalConnection(attemptId, assetName, protocol) {
         }
       })
 
-      terminal.onResize(({ cols, rows }) => {
-        if (ws && ws.readyState === WebSocket.OPEN) {
-          const buf = new ArrayBuffer(5)
-          const view = new DataView(buf)
-          view.setUint8(0, 0x01)
-          view.setUint16(1, cols, true)
-          view.setUint16(3, rows, true)
-          ws.send(buf)
-        }
-      })
-
       fit()
+      sendSize() // the terminal usually has its size before the connection is open
+      terminal.onResize(sendSize)
       window.addEventListener('resize', fit)
     }
 
