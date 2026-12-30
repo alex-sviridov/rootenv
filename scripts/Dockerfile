@@ -1,5 +1,5 @@
 # Runs in the cluster after every install and upgrade. Build context: repository root.
-FROM python:3.13-alpine
+FROM python:3.15-alpine
 LABEL org.opencontainers.image.source=https://github.com/alex-sviridov/rootenv
 # pip is not needed at run time, and its bundled libraries have vulnerabilities.
 RUN apk upgrade --no-cache && \

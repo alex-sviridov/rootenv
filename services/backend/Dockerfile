@@ -1,4 +1,4 @@
-FROM alpine:3.21
+FROM alpine:3.25
 
 # After changing the version, copy its lines from checksums.txt of the release to pocketbase.sha256.
 ARG PB_VERSION=0.43.3
