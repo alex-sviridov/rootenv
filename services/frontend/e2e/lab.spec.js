@@ -41,6 +41,8 @@ test('a lab from start to finish', async ({ page }) => {
   await register(page, newEmail())
   await page.getByRole('link', { name: 'Deep Linux' }).click()
   await page.locator(`a[href="${LAB}"]`).click()
+  // The page must recover when updates cannot be received at first.
+  await page.route('**/api/realtime', (route) => route.abort(), { times: 1 })
   await startLab(page)
 
   // The panels scroll, the page does not: the terminal and the header stay in view.

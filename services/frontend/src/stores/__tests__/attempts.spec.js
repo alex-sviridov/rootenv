@@ -392,6 +392,48 @@ describe('startWatching / stopWatching', () => {
     expect(subscribeToAttempt).toHaveBeenCalledTimes(2)
   })
 
+  it('tries again when the server cannot be reached', async () => {
+    vi.useFakeTimers()
+    const unsubscribe = vi.fn()
+    subscribeToAttempt.mockRejectedValueOnce({ status: 0 }).mockResolvedValue(unsubscribe)
+    fetchAttempt
+      .mockRejectedValueOnce({ status: 502 })
+      .mockResolvedValue({ id: 'a1', current_state: 'provisioned' })
+    const store = useAttemptsStore()
+    store.lastAttempt = { id: 'a1', current_state: 'provisioning' }
+
+    const watching = store.startWatching('a1')
+    await vi.runAllTimersAsync()
+    await watching
+
+    expect(store.lastAttempt.current_state).toBe('provisioned')
+    expect(subscribeToAttempt).toHaveBeenCalledTimes(2)
+    expect(unsubscribe).not.toHaveBeenCalled()
+    vi.useRealTimers()
+  })
+
+  it('does not try again when access is refused', async () => {
+    subscribeToAttempt.mockRejectedValue({ status: 401 })
+    const store = useAttemptsStore()
+    await expect(store.startWatching('a1')).rejects.toEqual({ status: 401 })
+    expect(subscribeToAttempt).toHaveBeenCalledTimes(1)
+  })
+
+  it('drops a subscription that is ready only after stopWatching', async () => {
+    const unsubscribe = vi.fn()
+    let ready
+    subscribeToAttempt.mockReturnValue(new Promise(resolve => { ready = resolve }))
+    const store = useAttemptsStore()
+    const watching = store.startWatching('a1')
+    await vi.waitFor(() => expect(subscribeToAttempt).toHaveBeenCalled())
+
+    await store.stopWatching()
+    ready(unsubscribe)
+    await watching
+
+    expect(unsubscribe).toHaveBeenCalledTimes(1)
+  })
+
   it('stopWatching calls unsubscribe', async () => {
     const unsubFn = vi.fn()
     subscribeToAttempt.mockResolvedValue(unsubFn)
