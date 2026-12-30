@@ -95,6 +95,24 @@ test('signing out leaves nothing behind', async ({ page, context }) => {
   })
 })
 
+test('an expired session does not get in the way', async ({ page }) => {
+  const email = newEmail()
+  await register(page, email)
+  await page.evaluate(() => {
+    const session = JSON.parse(localStorage.getItem('pocketbase_auth'))
+    session.token = `x.${btoa(JSON.stringify({ exp: 1 }))}.x`
+    localStorage.setItem('pocketbase_auth', JSON.stringify(session))
+  })
+
+  await page.goto('/')
+  await expect(page.getByRole('link', { name: 'Deep Linux' })).toBeVisible()
+  await page.goto('/login')
+  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('Password').fill(PASSWORD)
+  await page.locator('form').getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.getByRole('button', { name: 'Account menu' })).toBeVisible()
+})
+
 test('the width of the console is kept', async ({ page }) => {
   await register(page, newEmail())
   await page.goto(LAB)
