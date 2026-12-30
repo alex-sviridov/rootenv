@@ -60,7 +60,7 @@ func NewSSH(privateKey []byte, clusterDomain string, users *SSHUsers) (*SSH, err
 
 // Exec runs until the user leaves the shell, ctx is cancelled, or the machine has not been
 // reachable for retryLimit.
-func (s *SSH) Exec(ctx context.Context, target Target, stdin io.Reader, stdout, _ io.Writer, resize <-chan remotecommand.TerminalSize) error {
+func (s *SSH) Exec(ctx context.Context, target Target, stdin io.Reader, stdout io.Writer, resize <-chan remotecommand.TerminalSize) error {
 	user, err := s.user(ctx, target)
 	if err != nil {
 		return err

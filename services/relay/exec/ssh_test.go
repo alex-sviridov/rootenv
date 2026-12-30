@@ -150,7 +150,7 @@ func runSSH(t *testing.T, s *SSH, stdin io.Reader, resize chan remotecommand.Ter
 	defer cancel()
 	resize <- remotecommand.TerminalSize{Width: 120, Height: 40}
 	var stdout bytes.Buffer
-	err := s.Exec(ctx, Target{Namespace: "ns", AttemptID: "x1", Asset: "server-0"}, stdin, &stdout, nil, resize)
+	err := s.Exec(ctx, Target{Namespace: "ns", AttemptID: "x1", Asset: "server-0"}, stdin, &stdout, resize)
 	return stdout.String(), err
 }
 
@@ -278,7 +278,7 @@ func TestSSH_stops_with_its_context(t *testing.T) {
 	stdin, _ := io.Pipe()
 	resize := make(chan remotecommand.TerminalSize)
 	close(resize)
-	if err := s.Exec(ctx, Target{}, stdin, io.Discard, nil, resize); err != context.Canceled {
+	if err := s.Exec(ctx, Target{}, stdin, io.Discard, resize); err != context.Canceled {
 		t.Errorf("got %v", err)
 	}
 }

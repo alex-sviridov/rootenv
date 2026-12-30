@@ -21,7 +21,7 @@ type fakeExecer struct {
 	output []byte
 }
 
-func (f *fakeExecer) Exec(ctx context.Context, target relayexec.Target, stdin io.Reader, stdout, stderr io.Writer, resize <-chan remotecommand.TerminalSize) error {
+func (f *fakeExecer) Exec(ctx context.Context, target relayexec.Target, stdin io.Reader, stdout io.Writer, resize <-chan remotecommand.TerminalSize) error {
 	if f.output != nil {
 		_, _ = stdout.Write(f.output)
 	}
@@ -108,7 +108,7 @@ func TestBackend_resize_frame_does_not_crash(t *testing.T) {
 
 type targetExecer struct{ target chan string }
 
-func (e *targetExecer) Exec(_ context.Context, target relayexec.Target, _ io.Reader, _, _ io.Writer, _ <-chan remotecommand.TerminalSize) error {
+func (e *targetExecer) Exec(_ context.Context, target relayexec.Target, _ io.Reader, _ io.Writer, _ <-chan remotecommand.TerminalSize) error {
 	e.target <- target.Namespace + "/" + target.Name()
 	return nil
 }

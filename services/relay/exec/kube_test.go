@@ -63,7 +63,7 @@ func TestKubeExecer_never_mixes_up_terminals(t *testing.T) {
 			resize := make(chan remotecommand.TerminalSize)
 			close(resize)
 			var stdout bytes.Buffer
-			if err := k.Exec(ctx, target, stdin, &stdout, io.Discard, resize); err != nil {
+			if err := k.Exec(ctx, target, stdin, &stdout, resize); err != nil {
 				t.Errorf("%s: %v", target.Asset, err)
 			}
 			if got, want := stdout.String(), "/api/v1/namespaces/ns/pods/"+target.Name()+"/exec"; got != want {
@@ -87,42 +87,42 @@ func TestPodExecURL(t *testing.T) {
 			host:      "https://10.96.0.1:6443",
 			namespace: "rootenv-lab-atm_abc",
 			podName:   "workstation",
-			want:      "https://10.96.0.1:6443/api/v1/namespaces/rootenv-lab-atm_abc/pods/workstation/exec?command=%2Fbin%2Fsh&stderr=true&stdin=true&stdout=true&tty=true",
+			want:      "https://10.96.0.1:6443/api/v1/namespaces/rootenv-lab-atm_abc/pods/workstation/exec?command=%2Fbin%2Fsh&stdin=true&stdout=true&tty=true",
 		},
 		{
 			name:      "host with trailing slash stripped",
 			host:      "https://apiserver:443/",
 			namespace: "ns",
 			podName:   "pod",
-			want:      "https://apiserver:443/api/v1/namespaces/ns/pods/pod/exec?command=%2Fbin%2Fsh&stderr=true&stdin=true&stdout=true&tty=true",
+			want:      "https://apiserver:443/api/v1/namespaces/ns/pods/pod/exec?command=%2Fbin%2Fsh&stdin=true&stdout=true&tty=true",
 		},
 		{
 			name:      "host with multiple trailing slashes",
 			host:      "https://apiserver:443///",
 			namespace: "ns",
 			podName:   "pod",
-			want:      "https://apiserver:443/api/v1/namespaces/ns/pods/pod/exec?command=%2Fbin%2Fsh&stderr=true&stdin=true&stdout=true&tty=true",
+			want:      "https://apiserver:443/api/v1/namespaces/ns/pods/pod/exec?command=%2Fbin%2Fsh&stdin=true&stdout=true&tty=true",
 		},
 		{
 			name:      "namespace with underscores and hyphens",
 			host:      "https://10.0.0.1:6443",
 			namespace: "rootenv-lab-atm_xyz-123",
 			podName:   "my-pod",
-			want:      "https://10.0.0.1:6443/api/v1/namespaces/rootenv-lab-atm_xyz-123/pods/my-pod/exec?command=%2Fbin%2Fsh&stderr=true&stdin=true&stdout=true&tty=true",
+			want:      "https://10.0.0.1:6443/api/v1/namespaces/rootenv-lab-atm_xyz-123/pods/my-pod/exec?command=%2Fbin%2Fsh&stdin=true&stdout=true&tty=true",
 		},
 		{
 			name:      "host with path prefix",
 			host:      "https://apiserver:6443/k8s/cluster",
 			namespace: "ns",
 			podName:   "pod",
-			want:      "https://apiserver:6443/k8s/cluster/api/v1/namespaces/ns/pods/pod/exec?command=%2Fbin%2Fsh&stderr=true&stdin=true&stdout=true&tty=true",
+			want:      "https://apiserver:6443/k8s/cluster/api/v1/namespaces/ns/pods/pod/exec?command=%2Fbin%2Fsh&stdin=true&stdout=true&tty=true",
 		},
 		{
 			name:      "pod name cannot escape its path segment",
 			host:      "https://apiserver",
 			namespace: "ns",
 			podName:   "a-mine-x/../a-other-bastion",
-			want:      "https://apiserver/api/v1/namespaces/ns/pods/a-mine-x%2F..%2Fa-other-bastion/exec?command=%2Fbin%2Fsh&stderr=true&stdin=true&stdout=true&tty=true",
+			want:      "https://apiserver/api/v1/namespaces/ns/pods/a-mine-x%2F..%2Fa-other-bastion/exec?command=%2Fbin%2Fsh&stdin=true&stdout=true&tty=true",
 		},
 	}
 	for _, tc := range tests {

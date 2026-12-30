@@ -26,7 +26,7 @@ func (t Target) Name() string {
 // Execer connects a terminal to a lab server until either side closes it: KubeExecer to a
 // shell in a pod, Console to the serial console of a virtual machine, SSH to a shell in one.
 type Execer interface {
-	Exec(ctx context.Context, target Target, stdin io.Reader, stdout, stderr io.Writer, resize <-chan remotecommand.TerminalSize) error
+	Exec(ctx context.Context, target Target, stdin io.Reader, stdout io.Writer, resize <-chan remotecommand.TerminalSize) error
 }
 
 // Backend implements relaybase.Backend: it connects the browser to an Execer.
@@ -54,7 +54,7 @@ func (b *Backend) Serve(ctx context.Context, conn *websocket.Conn, s relaybase.S
 	execDone := make(chan error, 1)
 	go func() {
 		target := Target{Namespace: b.Namespace, AttemptID: s.AttemptID, Asset: s.Asset}
-		err := b.Execer.Exec(execCtx, target, stdinR, stdoutW, io.Discard, resizeCh)
+		err := b.Execer.Exec(execCtx, target, stdinR, stdoutW, resizeCh)
 		execDone <- err
 		_ = stdoutW.Close()
 	}()
