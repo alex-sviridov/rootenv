@@ -1,5 +1,8 @@
 {{- $id := dict "root" . "name" "relay-exec" }}
 {{- $rules := list (dict "apiGroups" (list "") "resources" (list "pods/exec") "verbs" (list "create")) }}
+{{- if .Values.labs.virtualMachines }}
+{{- $rules = append $rules (dict "apiGroups" (list "subresources.kubevirt.io") "resources" (list "virtualmachineinstances/console") "verbs" (list "get")) }}
+{{- end }}
 {{- include "rootenv.labsRole" (merge (dict "rules" $rules) $id) }}
 ---
 apiVersion: apps/v1

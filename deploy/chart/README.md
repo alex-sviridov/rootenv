@@ -34,6 +34,19 @@ The Job `labs-sync-<revision>` creates the service account and loads the labs af
 
 > **Registration is open:** anyone who can reach the site can create an account and start labs.
 
+## Virtual machines
+
+Labs with `type: vm` need [KubeVirt](https://kubevirt.io) 1.10 or newer and nodes with `/dev/kvm`. rootenv does not install KubeVirt. When it is there, turn the feature on:
+
+```yaml
+labs:
+  virtualMachines: true
+```
+
+If Cilium replaces kube-proxy, it also needs `socketLB.hostNamespaceOnly=true`; otherwise the machines may not reach DNS.
+
+Disks of machines are more than 1 GB. A node downloads each one once, and the first lab there waits for it. A machine also needs a few hundred MB of memory more than the lab asks for: mind that in `labs.quota`.
+
 ## Upgrade
 
 Helm never updates CRDs, so apply them first:

@@ -62,6 +62,8 @@ labs:
   # Holds LabEnvironments and lab pods and nothing else. Must differ from the release namespace.
   namespace: rootenv-labs
   createNamespace: true
+  # Allows labs with `type: vm`. Needs KubeVirt in the cluster, see README.md.
+  virtualMachines: false
   # Limits for all assets of one lab together
   maxCPU: "2"
   maxMemory: 4Gi
@@ -74,6 +76,8 @@ labs:
   # Lab image names used in labs/definitions. An empty value means <registry>/lab/<name>:<tag>.
   images:
     ubuntu-sshd: ""
+    # Disks of virtual machines have their own version, see labs/vm-images
+    centos-stream9: ghcr.io/alex-sviridov/rootenv/lab-vm/centos-stream9:1
   # DNS servers that labs may reach, as NetworkPolicy peers
   dnsPeers:
     - namespaceSelector:
