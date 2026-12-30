@@ -179,42 +179,40 @@ const userLab = {
   },
 }
 
-async function createLab(request, lab) {
+async function saveLab(request, lab) {
   const password = execFileSync('kubectl', ['--context', 'k3d-rootenv', '-n', 'rootenv-infra', 'get', 'secret',
     'rootenv-credentials', '-o', 'go-template={{index .data "admin-password" | base64decode}}']).toString()
   const login = await request.post('/api/collections/_superusers/auth-with-password', {
     data: { identity: 'admin@rootenv.local', password },
   })
   const headers = { Authorization: (await login.json()).token }
-  await request.delete(`/api/collections/labs/records/${lab.id}`, { headers }) // from a failed run
-  const created = await request.post('/api/collections/labs/records', { headers, data: lab })
+  // A lab with attempts cannot be deleted, so the one from the last run is used again.
+  const labs = '/api/collections/labs/records'
+  const updated = await request.patch(`${labs}/${lab.id}`, { headers, data: lab })
+  if (updated.ok()) return
+  const created = await request.post(labs, { headers, data: lab })
   expect(created.ok(), await created.text()).toBe(true)
-  return () => request.delete(`/api/collections/labs/records/${lab.id}`, { headers })
 }
 
 test('an ordinary user over SSH', async ({ page, request }) => {
   test.setTimeout(15 * 60_000)
-  const deleteLab = await createLab(request, userLab)
-  try {
-    await startLab(page, '/labs/ex342/e2euser')
-    await sshButton(page).click({ timeout: 5 * 60_000 })
-    await expect(terminal(page)).toContainText('[student@server-0 ~]$', { timeout: 10 * 60_000 })
-    await run(page, 'clear; cat /var/lib/rootenv/setup.sh; sudo id -un')
-    await expect(terminal(page)).toContainText(/Permission denied\s*root/)
+  await saveLab(request, userLab)
+  await startLab(page, '/labs/ex342/e2euser')
+  await sshButton(page).click({ timeout: 5 * 60_000 })
+  await expect(terminal(page)).toContainText('[student@server-0 ~]$', { timeout: 10 * 60_000 })
+  await run(page, 'clear; cat /var/lib/rootenv/setup.sh; sudo id -un')
+  await expect(terminal(page)).toContainText(/Permission denied\s*root/)
 
-    await test.step('the console belongs to the same user', async () => {
-      await consoleButton(page, 0).click()
-      await expect(terminal(page)).toContainText('[student@server-0 ~]$', { timeout: 60_000 })
-    })
+  await test.step('the console belongs to the same user', async () => {
+    await consoleButton(page, 0).click()
+    await expect(terminal(page)).toContainText('[student@server-0 ~]$', { timeout: 60_000 })
+  })
 
-    await test.step('servers of a lab reach each other', async () => {
-      await page.getByRole('button', { name: 'exec', exact: true }).click()
-      await run(page, "clear; bash -c 'head -c 7 < /dev/tcp/server-0/22'")
-      await expect(terminal(page)).toContainText('SSH-2.0')
-      await run(page, 'stty size')
-      await expect(terminal(page)).toContainText(/[1-9]\d+ [1-9]\d+/)
-    })
-  } finally {
-    await deleteLab()
-  }
+  await test.step('servers of a lab reach each other', async () => {
+    await page.getByRole('button', { name: 'exec', exact: true }).click()
+    await run(page, "clear; bash -c 'head -c 7 < /dev/tcp/server-0/22'")
+    await expect(terminal(page)).toContainText('SSH-2.0')
+    await run(page, 'stty size')
+    await expect(terminal(page)).toContainText(/[1-9]\d+ [1-9]\d+/)
+  })
 })
