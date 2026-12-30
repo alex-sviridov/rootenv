@@ -41,7 +41,7 @@ The operator writes the cloud-init data to a Secret, because inline data is limi
 | Guest | Phase of the VM | Asset |
 |---|---|---|
 | booting, running `setup`, rebooting | `Running` | ready |
-| `setup` failed: cloud-init prints its log to the console and powers off | `Succeeded` | stopped, the lab is `Failed` |
+| `setup` failed or took more than ten minutes: cloud-init prints its log to the console and powers off | `Succeeded` | stopped, the lab is `Failed` |
 | powered off by the user, or evicted by the node | `Succeeded` or `Failed` | stopped, the lab is `Failed` |
 
 **A VM is ready as soon as it runs.** The user watches it boot, and the login prompt appears only after `setup` has succeeded: a systemd drop-in holds the serial console until then, and then logs in as root. This needs nothing inside the image but cloud-init. A readiness probe through the QEMU guest agent was rejected: RHEL-family images forbid `guest-exec`, and every reboot would mark the lab as not ready.
