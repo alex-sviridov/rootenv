@@ -10,8 +10,8 @@ const FONT_SIZE = 12
 const CONSOLE_FONT_SIZE = { min: 10, max: 20 }
 const CONSOLE_NOTE_ROWS = 3 // room for the note below the console, see TerminalPanel.vue
 
-// `protocol` is "exec", a shell in a container, or "console", the serial console of a
-// virtual machine. A serial console cannot be told the window size, so the terminal keeps
+// `protocol` is "exec", a shell in a container, "ssh", a shell in a virtual machine, or
+// "console", its serial console. A serial console cannot be told the window size, so the terminal keeps
 // xterm's default of 80x24, which is also what programs in the machine assume, and the font
 // grows or shrinks to fill the panel instead.
 export function useTerminalConnection(attemptId, assetName, protocol) {
