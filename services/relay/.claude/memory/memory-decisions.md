@@ -30,3 +30,6 @@ _Record decisions here as they are made — include what was decided, why, and w
 - The client must be limited to HTTP/1.1, otherwise it negotiates HTTP/2 and the upgrade fails.
 - KubeVirt drops the TCP connection without a WebSocket close when another viewer connects or the machine stops. That is a normal end (code 1000), not an error.
 - The guest shell prints `ESC[?2004h` and window titles; the grader strips them.
+
+## One SPDY transport per terminal (2026-12-30)
+client-go's SPDY round tripper keeps its connection in a field and is not safe for simultaneous use. A shared one made about 5% of terminals fail with "Timeout occurred" when ten were opened at once, and could connect a user to another user's shell. Build the executor inside `Exec`; `TestKubeExecer_never_mixes_up_terminals` guards this.

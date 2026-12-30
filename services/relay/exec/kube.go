@@ -5,8 +5,6 @@ import (
 	"io"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/remotecommand"
-	"k8s.io/client-go/transport/spdy"
-	"net/http"
 	"net/url"
 	"strings"
 )
@@ -42,33 +40,23 @@ func (q *chanSizeQueue) Next() *remotecommand.TerminalSize {
 }
 
 // KubeExecer implements Execer using a real Kubernetes in-cluster client.
-// transport and upgrader are built once at startup and reused across sessions.
 type KubeExecer struct {
-	host      string
-	transport http.RoundTripper
-	upgrader  spdy.Upgrader
+	config *rest.Config
 }
 
 // NewKubeExecer creates an Execer using the in-cluster ServiceAccount.
-// It builds the TLS transport once so each Exec call skips TLS re-initialization.
 func NewKubeExecer() (*KubeExecer, error) {
 	cfg, err := rest.InClusterConfig()
 	if err != nil {
 		return nil, err
 	}
-	transport, upgrader, err := spdy.RoundTripperFor(cfg)
-	if err != nil {
-		return nil, err
-	}
-	return &KubeExecer{host: cfg.Host, transport: transport, upgrader: upgrader}, nil
-}
-
-func (k *KubeExecer) newExecutor(u *url.URL) (remotecommand.Executor, error) {
-	return remotecommand.NewSPDYExecutorForTransports(k.transport, k.upgrader, "POST", u)
+	return &KubeExecer{config: cfg}, nil
 }
 
 func (k *KubeExecer) Exec(ctx context.Context, namespace, podName string, stdin io.Reader, stdout, stderr io.Writer, resize <-chan remotecommand.TerminalSize) error {
-	exec, err := k.newExecutor(podExecURL(k.host, namespace, podName))
+	// An SPDY transport keeps its connection in a field. Sharing one would let simultaneous
+	// sessions end up in each other's terminals.
+	exec, err := remotecommand.NewSPDYExecutor(k.config, "POST", podExecURL(k.config.Host, namespace, podName))
 	if err != nil {
 		return err
 	}

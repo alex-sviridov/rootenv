@@ -1,49 +1,77 @@
 package exec
 
 import (
+	"bytes"
+	"context"
+	"fmt"
+	"io"
 	"net/http"
+	"net/http/httptest"
+	"sync"
 	"testing"
+	"time"
 
-	"k8s.io/client-go/transport/spdy"
+	"k8s.io/client-go/rest"
+	"k8s.io/client-go/tools/remotecommand"
+	"k8s.io/streaming/pkg/httpstream"
+	"k8s.io/streaming/pkg/httpstream/spdy"
 )
 
-// TestKubeExecer_reuses_transport verifies that KubeExecer accepts a pre-built
-// transport/upgrader pair and passes them through to each Exec call unchanged.
-func TestKubeExecer_reuses_transport(t *testing.T) {
-	sentinel := &http.Transport{}
-	var upgrader spdy.Upgrader
-
-	ke := &KubeExecer{
-		host:      "https://apiserver:6443",
-		transport: sentinel,
-		upgrader:  upgrader,
-	}
-
-	execURL := podExecURL(ke.host, "ns", "pod")
-	_, err := ke.newExecutor(execURL)
-	if err != nil {
-		t.Fatalf("newExecutor: %v", err)
-	}
-	if ke.transport != sentinel {
-		t.Error("transport was replaced between calls")
-	}
+// fakePods is a Kubernetes API server where every pod prints its own exec path and exits.
+func fakePods(t *testing.T) *httptest.Server {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, err := httpstream.Handshake(r, w, []string{"v4.channel.k8s.io"}); err != nil {
+			return
+		}
+		streams := make(chan httpstream.Stream, 5)
+		conn := spdy.NewResponseUpgrader().UpgradeResponse(w, r, func(s httpstream.Stream, _ <-chan struct{}) error {
+			streams <- s
+			return nil
+		})
+		if conn == nil {
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		byType := map[string]httpstream.Stream{}
+		for range 4 { // error, stdin, stdout, resize: a terminal has no stderr
+			select {
+			case s := <-streams:
+				byType[s.Headers().Get("streamType")] = s
+			case <-time.After(5 * time.Second):
+				return
+			}
+		}
+		_, _ = io.WriteString(byType["stdout"], r.URL.Path)
+		_ = byType["stdout"].Close()
+		_ = byType["error"].Close()
+		<-conn.CloseChan()
+	}))
+	t.Cleanup(srv.Close)
+	return srv
 }
 
-func TestKubeExecer_newExecutor_called_twice_same_transport(t *testing.T) {
-	sentinel := &http.Transport{}
-	ke := &KubeExecer{host: "https://apiserver:6443", transport: sentinel}
+func TestKubeExecer_never_mixes_up_terminals(t *testing.T) {
+	k := &KubeExecer{config: &rest.Config{Host: fakePods(t).URL}}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
 
-	url1 := podExecURL(ke.host, "ns", "pod-a")
-	url2 := podExecURL(ke.host, "ns", "pod-b")
-	if _, err := ke.newExecutor(url1); err != nil {
-		t.Fatalf("first call: %v", err)
+	var wg sync.WaitGroup
+	for i := range 100 {
+		wg.Go(func() {
+			pod := fmt.Sprintf("pod-%d", i)
+			stdin, _ := io.Pipe()
+			resize := make(chan remotecommand.TerminalSize)
+			close(resize)
+			var stdout bytes.Buffer
+			if err := k.Exec(ctx, "ns", pod, stdin, &stdout, io.Discard, resize); err != nil {
+				t.Errorf("%s: %v", pod, err)
+			}
+			if got, want := stdout.String(), "/api/v1/namespaces/ns/pods/"+pod+"/exec"; got != want {
+				t.Errorf("%s is connected to %q", pod, got)
+			}
+		})
 	}
-	if _, err := ke.newExecutor(url2); err != nil {
-		t.Fatalf("second call: %v", err)
-	}
-	if ke.transport != sentinel {
-		t.Error("transport identity changed across calls")
-	}
+	wg.Wait()
 }
 
 func TestPodExecURL(t *testing.T) {
