@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import process from 'node:process'
 import { test, expect } from '@playwright/test'
 
@@ -154,4 +155,66 @@ test('a machine over SSH', async ({ page }) => {
     await run(page, 'exit')
     await expect(terminal(page)).toContainText('Disconnected (code 1000)')
   })
+})
+
+// No lab of ours has an ordinary user yet, so this test brings its own.
+const userLab = {
+  id: 'ex342_e2euser',
+  title: 'An ordinary user',
+  type: 'lab',
+  parent: 'ex342',
+  slug: 'e2euser',
+  content: [{ title: 'Task', content: 'None' }],
+  exercises: [],
+  environment: {
+    duration: 30,
+    assets: [
+      {
+        name: 'server-0', type: 'vm', image: 'centos-stream9', cpu: '1', memory: '1536Mi', disk: '5Gi',
+        user: 'student', protocols: ['ssh', 'console'],
+        setup: 'echo "student ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/student',
+      },
+      { name: 'client', image: 'ubuntu-sshd', cpu: '100m', memory: '128Mi', disk: '1Gi', protocols: ['exec'] },
+    ],
+  },
+}
+
+async function createLab(request, lab) {
+  const password = execFileSync('kubectl', ['--context', 'k3d-rootenv', '-n', 'rootenv-infra', 'get', 'secret',
+    'rootenv-credentials', '-o', 'go-template={{index .data "admin-password" | base64decode}}']).toString()
+  const login = await request.post('/api/collections/_superusers/auth-with-password', {
+    data: { identity: 'admin@rootenv.local', password },
+  })
+  const headers = { Authorization: (await login.json()).token }
+  await request.delete(`/api/collections/labs/records/${lab.id}`, { headers }) // from a failed run
+  const created = await request.post('/api/collections/labs/records', { headers, data: lab })
+  expect(created.ok(), await created.text()).toBe(true)
+  return () => request.delete(`/api/collections/labs/records/${lab.id}`, { headers })
+}
+
+test('an ordinary user over SSH', async ({ page, request }) => {
+  test.setTimeout(15 * 60_000)
+  const deleteLab = await createLab(request, userLab)
+  try {
+    await startLab(page, '/labs/ex342/e2euser')
+    await sshButton(page).click({ timeout: 5 * 60_000 })
+    await expect(terminal(page)).toContainText('[student@server-0 ~]$', { timeout: 10 * 60_000 })
+    await run(page, 'clear; cat /var/lib/rootenv/setup.sh; sudo id -un')
+    await expect(terminal(page)).toContainText(/Permission denied\s*root/)
+
+    await test.step('the console belongs to the same user', async () => {
+      await consoleButton(page, 0).click()
+      await expect(terminal(page)).toContainText('[student@server-0 ~]$', { timeout: 60_000 })
+    })
+
+    await test.step('servers of a lab reach each other', async () => {
+      await page.getByRole('button', { name: 'exec', exact: true }).click()
+      await run(page, "clear; bash -c 'head -c 7 < /dev/tcp/server-0/22'")
+      await expect(terminal(page)).toContainText('SSH-2.0')
+      await run(page, 'stty size')
+      await expect(terminal(page)).toContainText(/[1-9]\d+ [1-9]\d+/)
+    })
+  } finally {
+    await deleteLab()
+  }
 })
