@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -37,7 +38,10 @@ func NewSSHUsers() (*SSHUsers, error) {
 	return &SSHUsers{host: strings.TrimRight(cfg.Host, "/"), client: client}, nil
 }
 
-// User fails if the lab does not offer SSH to the server.
+// errSSHNotOffered is final, unlike other errors of User.
+var errSSHNotOffered = errors.New("no lab offers SSH to this server")
+
+// User returns errSSHNotOffered if the lab is gone or does not offer SSH to the server.
 func (u *SSHUsers) User(ctx context.Context, target Target) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.host+"/apis/lab.rootenv.io/v1alpha1/namespaces/"+
 		url.PathEscape(target.Namespace)+"/labenvironments/"+url.PathEscape(target.AttemptID), nil)
@@ -49,6 +53,9 @@ func (u *SSHUsers) User(ctx context.Context, target Target) (string, error) {
 		return "", err
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode == http.StatusNotFound {
+		return "", errSSHNotOffered
+	}
 	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("get labenvironment %s: status %d", target.AttemptID, resp.StatusCode)
 	}
@@ -70,5 +77,5 @@ func (u *SSHUsers) User(ctx context.Context, target Target) (string, error) {
 			return cmp.Or(asset.User, defaultSSHUser), nil
 		}
 	}
-	return "", fmt.Errorf("the lab does not offer SSH to %q", target.Asset)
+	return "", errSSHNotOffered
 }

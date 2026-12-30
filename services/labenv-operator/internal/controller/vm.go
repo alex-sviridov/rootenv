@@ -153,12 +153,13 @@ func newVM(
 func newCloudInitSecret(
 	env *labv1alpha1.LabEnvironment, asset labv1alpha1.Asset, sshPublicKey string,
 ) (*corev1.Secret, error) {
-	userData, err := cloudInit(asset, sshPublicKey)
+	name := podName(env, asset.Name)
+	userData, err := cloudInit(asset, name, sshPublicKey)
 	if err != nil {
 		return nil, err
 	}
 	return &corev1.Secret{
-		ObjectMeta: objectMeta(env, podName(env, asset.Name)),
+		ObjectMeta: objectMeta(env, name),
 		Data:       map[string][]byte{"userdata": userData},
 	}, nil
 }
@@ -182,12 +183,13 @@ EOF
 systemctl daemon-reload
 `
 	// allowSSH lets relay-exec log in as the user, and nobody else. The key is not in the home
-	// directory, where the user may delete it. Until the setup script has succeeded, a login ends
-	// with status 75, which relay-exec knows as "try again". Refusing the key instead would make
-	// sshd block relay-exec for too many failures.
+	// directory, where the user may delete it. A login ends with status 75, which relay-exec knows
+	// as "try again", until the setup script has succeeded, and if relay-exec is looking for
+	// another machine: the key is the same everywhere, and addresses are used again. Refusing the
+	// key instead would make sshd block relay-exec for too many failures.
 	allowSSH = `mkdir -p /etc/ssh/rootenv /etc/ssh/sshd_config.d
 cat > "/etc/ssh/rootenv/$USER" <<'EOF'
-restrict,pty,command="[ -e /var/lib/rootenv/ready ] || exit 75; exec $SHELL -l" $KEY
+restrict,pty,command="[ \"$SSH_ORIGINAL_COMMAND\" = $MACHINE ] && [ -e /var/lib/rootenv/ready ] || exit 75; exec $SHELL -l" $KEY
 EOF
 echo 'AuthorizedKeysFile .ssh/authorized_keys /etc/ssh/rootenv/%u' > /etc/ssh/sshd_config.d/00-rootenv.conf
 `
@@ -207,14 +209,16 @@ fi
 `
 )
 
-func cloudInit(asset labv1alpha1.Asset, sshPublicKey string) ([]byte, error) {
+// cloudInit sets up the machine. relay-exec must ask for it by its name.
+func cloudInit(asset labv1alpha1.Asset, name, sshPublicKey string) ([]byte, error) {
 	user := cmp.Or(asset.User, defaultUser)
 	boot := createUser + holdConsole
 	if slices.Contains(asset.Protocols, "ssh") {
 		boot += allowSSH
 	}
+	boot = strings.NewReplacer("$USER", user, "$MACHINE", name, "$KEY", sshPublicKey).Replace(boot)
 	config, err := yaml.Marshal(map[string]any{
-		"bootcmd": []string{strings.NewReplacer("$USER", user, "$KEY", sshPublicKey).Replace(boot)},
+		"bootcmd": []string{boot},
 		"write_files": []map[string]string{{
 			"path": "/var/lib/rootenv/setup.sh", "content": asset.Setup, "permissions": "0600",
 		}},

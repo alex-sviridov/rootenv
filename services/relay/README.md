@@ -42,7 +42,7 @@ Connects to the serial console of the KubeVirt virtual machine `a-<attempt>-<ass
 
 **URL:** `/relay/ssh/<attempt>/<asset>/`
 
-Logs in to the virtual machine over SSH, as the user from the attempt's `LabEnvironment`. The protocol is the same as for `exec`. While the machine does not accept logins, the relay says so in the terminal, drops input and tries again for up to 15 minutes. See [ADR 0004](../../docs/adr/0004-ssh-to-virtual-machines.md).
+Logs in to the virtual machine over SSH, as the user from the attempt's `LabEnvironment`. The protocol is the same as for `exec`. While the machine does not accept logins, the relay says so in the terminal, drops input and tries again for up to 15 minutes, as long as the lab exists. See [ADR 0004](../../docs/adr/0004-ssh-to-virtual-machines.md).
 
 Output is also copied to relay-grader when `RELAY_GRADER_ADDR` is set. Copying never slows a terminal down: if relay-grader is slow or down, the copy is dropped.
 
