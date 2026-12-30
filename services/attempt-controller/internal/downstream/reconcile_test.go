@@ -88,18 +88,23 @@ func TestToLabEnvironmentIncludesAssetSetup(t *testing.T) {
 	}
 }
 
-func TestToLabEnvironmentAssetType(t *testing.T) {
+func TestToLabEnvironmentTypeAndUser(t *testing.T) {
 	r, _, _ := newReconcilerWithFake()
 	obj := r.toLabEnvironment(Attempt{ID: "a1", Environment: EnvironmentSpec{Assets: []Asset{
-		{Name: "server-0", Type: "vm"},
+		{Name: "server-0", Type: "vm", User: "student"},
 		{Name: "server-1"},
 	}}})
 	assets := obj.Object["spec"].(map[string]any)["assets"].([]any)
 	if got := assets[0].(map[string]any)["type"]; got != "vm" {
 		t.Errorf("type = %v, want vm", got)
 	}
-	if got, ok := assets[1].(map[string]any)["type"]; ok {
-		t.Errorf("type = %v, want it left to the CRD's default", got)
+	if got := assets[0].(map[string]any)["user"]; got != "student" {
+		t.Errorf("user = %v, want student", got)
+	}
+	for _, field := range []string{"type", "user"} {
+		if got, ok := assets[1].(map[string]any)[field]; ok {
+			t.Errorf("%s = %v, want it left to the CRD's default", field, got)
+		}
 	}
 }
 
