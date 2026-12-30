@@ -46,6 +46,7 @@ type Asset struct {
 	CPU            string   `json:"cpu"`
 	Memory         string   `json:"memory"`
 	Disk           string   `json:"disk"`
+	User           string   `json:"user"`
 	Setup          string   `json:"setup"`
 	RelayProtocols []string `json:"protocols"`
 }
@@ -91,6 +92,9 @@ func (r *Reconciler) toLabEnvironment(a Attempt) *unstructured.Unstructured {
 		}
 		if assetItem.Type != "" { // the default is up to the CRD, which does not accept ""
 			asset["type"] = assetItem.Type
+		}
+		if assetItem.User != "" { // same
+			asset["user"] = assetItem.User
 		}
 		assets = append(assets, asset)
 	}
