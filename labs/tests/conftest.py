@@ -48,6 +48,7 @@ class Server:
             output = f"# {command}\n{result.stdout}{result.stderr}"
             print(f"[{self.name}]", output)  # pytest shows it when the test fails
             self.lab.grade(self.name, output)
+        self.lab.check()
 
     def running(self):
         return docker("inspect", "--format", "{{.State.Running}}", self.container) == "true"
@@ -86,13 +87,24 @@ class Lab:
     def grade(self, asset, output):
         recent = "\n".join(output.splitlines()[-GRADER_LINES:])
         for exercise in self.exercises:
-            if exercise["asset"] in (None, asset) and re.search(exercise["template"], recent):
+            if exercise["type"] == "term" and exercise["asset"] in (None, asset) and re.search(exercise["template"], recent):
                 self.passed.add(exercise["id"])
+
+    def check(self):
+        """Runs the scripts of "check" exercises, like relay-exec does when something changes."""
+        for exercise in self.exercises:
+            if exercise["type"] == "check" and exercise["id"] not in self.passed:
+                container = self.servers[exercise["asset"]].container
+                done = subprocess.run(["docker", "exec", container, "sh", "-c", exercise["template"]],
+                                      capture_output=True, text=True, timeout=10)
+                if done.returncode == 0:
+                    self.passed.add(exercise["id"])
 
     @contextmanager
     def task(self, number):
         """Checks that the task's exercises pass because of the commands in the block."""
         ids = {e["id"] for e in self.exercises if e["id"].startswith(f"{number}.")}
+        self.check()
         assert not ids & self.passed, "exercises passed before the task was done"
         yield
         assert ids <= self.passed, f"exercises not passed: {ids - self.passed}"
