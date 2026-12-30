@@ -35,8 +35,8 @@ describe('set', () => {
 
   it('sets a single root crumb', () => {
     const store = useBreadcrumbsStore()
-    store.set([{ label: 'LinuxLab' }])
+    store.set([{ label: 'Rootenv' }])
     expect(store.crumbs).toHaveLength(1)
-    expect(store.crumbs[0].label).toBe('LinuxLab')
+    expect(store.crumbs[0].label).toBe('Rootenv')
   })
 })

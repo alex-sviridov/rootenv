@@ -1,5 +1,5 @@
 import { ref } from 'vue'
-import { pb } from '@/lib/pb'
+import { openRelay } from '@/lib/relay'
 
 const RECONNECT_DELAY_MS = 5000
 
@@ -11,11 +11,7 @@ export function useGraderConnection(attemptId) {
 
   function connect() {
     closedExplicitly = false
-    const isSecure = location.protocol === 'https:'
-    const proto = isSecure ? 'wss' : 'ws'
-    const url = `${proto}://${location.host}/relay/grade/${attemptId}/`
-    document.cookie = `pb_auth=${pb.authStore.token}; SameSite=Strict; path=/${isSecure ? '; Secure' : ''}`
-    ws = new WebSocket(url)
+    ws = openRelay(`grade/${attemptId}`)
 
     ws.onmessage = (e) => {
       try {

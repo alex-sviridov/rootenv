@@ -3,7 +3,7 @@ import { setActivePinia, createPinia } from 'pinia'
 
 vi.mock('@/api/attempts', () => ({
   fetchLastAttempt: vi.fn(),
-  fetchAttempts: vi.fn(),
+  fetchAttempt: vi.fn(),
   createAttempt: vi.fn(),
   fetchActiveAttempt: vi.fn(),
   decommissionAttempt: vi.fn(),
@@ -12,7 +12,7 @@ vi.mock('@/api/attempts', () => ({
 
 import {
   fetchLastAttempt,
-  fetchAttempts,
+  fetchAttempt,
   createAttempt,
   fetchActiveAttempt,
   decommissionAttempt,
@@ -23,17 +23,16 @@ import { useAttemptsStore } from '../attempts'
 beforeEach(() => {
   setActivePinia(createPinia())
   vi.clearAllMocks()
+  fetchAttempt.mockResolvedValue({ id: 'unrelated' })
 })
 
 describe('initial state', () => {
-  it('starts with null lastAttempt, null activeAttempt, empty servers, empty history, false loading flags, null error', () => {
+  it('starts with null lastAttempt, null activeAttempt, empty servers, not loading, null error', () => {
     const store = useAttemptsStore()
     expect(store.lastAttempt).toBeNull()
     expect(store.activeAttempt).toBeNull()
     expect(store.servers).toEqual([])
-    expect(store.history).toEqual({ items: [], page: 1, totalPages: 1 })
     expect(store.loading).toBe(false)
-    expect(store.historyLoading).toBe(false)
     expect(store.error).toBeNull()
   })
 })
@@ -145,50 +144,6 @@ describe('loadLastAttempt', () => {
     await store.loadLastAttempt('lab-1')
 
     expect(store.error).toBeNull()
-  })
-})
-
-describe('loadHistory', () => {
-  it('maps paginated result to history state', async () => {
-    const result = { items: [{ id: 'a1' }], page: 2, totalPages: 5 }
-    fetchAttempts.mockResolvedValue(result)
-
-    const store = useAttemptsStore()
-    await store.loadHistory('lab-1', 2, 5)
-
-    expect(fetchAttempts).toHaveBeenCalledWith('lab-1', 2, 5)
-    expect(store.history).toEqual({ items: [{ id: 'a1' }], page: 2, totalPages: 5 })
-  })
-
-  it('defaults to page 1, perPage 10', async () => {
-    fetchAttempts.mockResolvedValue({ items: [], page: 1, totalPages: 1 })
-
-    const store = useAttemptsStore()
-    await store.loadHistory('lab-1')
-
-    expect(fetchAttempts).toHaveBeenCalledWith('lab-1', 1, 10)
-  })
-
-  it('uses historyLoading flag, not loading', async () => {
-    let resolve
-    fetchAttempts.mockReturnValue(new Promise(r => { resolve = r }))
-
-    const store = useAttemptsStore()
-    const promise = store.loadHistory('lab-1')
-    expect(store.historyLoading).toBe(true)
-    expect(store.loading).toBe(false)
-    resolve({ items: [], page: 1, totalPages: 1 })
-    await promise
-    expect(store.historyLoading).toBe(false)
-  })
-
-  it('sets error on failure', async () => {
-    fetchAttempts.mockRejectedValue(new Error('history failed'))
-
-    const store = useAttemptsStore()
-    await store.loadHistory('lab-1')
-
-    expect(store.error).toBe('history failed')
   })
 })
 
@@ -309,6 +264,16 @@ describe('removeAttempt', () => {
     expect(store.activeAttempt.current_state).toBe('provisioned')
   })
 
+  it('keeps decommissioned when the event arrives before the response', async () => {
+    const store = useAttemptsStore()
+    store.lastAttempt = { id: 'a1', current_state: 'provisioned' }
+    decommissionAttempt.mockImplementation(async () => { store.lastAttempt = { id: 'a1', current_state: 'decommissioned' } })
+
+    await store.removeAttempt()
+
+    expect(store.lastAttempt.current_state).toBe('decommissioned')
+  })
+
   it('sets loading true while in-flight, false after', async () => {
     let resolve
     decommissionAttempt.mockReturnValue(new Promise(r => { resolve = r }))
@@ -385,6 +350,19 @@ describe('startWatching / stopWatching', () => {
 
     expect(store.lastAttempt).toEqual(updated)
     expect(store.activeAttempt).toEqual(updated)
+  })
+
+  it('catches up with changes made before the subscription was ready', async () => {
+    subscribeToAttempt.mockResolvedValue(vi.fn())
+    fetchAttempt.mockResolvedValue({ id: 'a1', current_state: 'decommissioned' })
+    const store = useAttemptsStore()
+    store.lastAttempt = { id: 'a1', current_state: 'provisioned' }
+    store.activeAttempt = { id: 'a1', current_state: 'provisioned' }
+
+    await store.startWatching('a1')
+
+    expect(store.lastAttempt.current_state).toBe('decommissioned')
+    expect(store.activeAttempt).toBeNull()
   })
 
   it('ignores events whose id does not match lastAttempt or activeAttempt', async () => {

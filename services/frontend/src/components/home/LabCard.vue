@@ -1,5 +1,7 @@
 <script setup>
+import { RouterLink } from 'vue-router'
 import { DocumentTextIcon } from '@heroicons/vue/24/outline'
+import { labPath } from '@/lib/labs'
 
 defineProps({
   lab: { type: Object, required: true },
@@ -7,8 +9,8 @@ defineProps({
 </script>
 
 <template>
-  <a
-    :href="`/labs/${lab.group_id}/${lab.slug}`"
+  <RouterLink
+    :to="labPath(lab.id)"
     class="text-left rounded-xl border border-slate-700/60 bg-slate-800/50 p-5 hover:border-indigo-500 hover:bg-slate-800 transition-all group cursor-pointer block"
   >
     <div class="mb-3">
@@ -22,5 +24,5 @@ defineProps({
     <p class="text-xs text-slate-400 leading-relaxed pt-2">
       {{ lab.description }}
     </p>
-  </a>
+  </RouterLink>
 </template>

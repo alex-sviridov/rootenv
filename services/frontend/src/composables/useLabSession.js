@@ -56,11 +56,14 @@ export function useLabSession() {
     error.value = null
     selectedTask.value = 0
     resetTabs()
+    // The store outlives this page. Without the reset the watchers above would not
+    // see the attempt of a lab that the user comes back to.
+    attemptsStore.lastAttempt = null
     try {
       lab.value = await fetchLab(`${group}_${slug}`)
 
       breadcrumbs.set([
-        { label: 'LinuxLab', to: '/' },
+        { label: 'Rootenv', to: '/' },
         lab.value.group_title ? { label: lab.value.group_title, to: `/labs/${group}` } : null,
         { label: lab.value.title },
       ].filter(Boolean))
@@ -80,9 +83,9 @@ export function useLabSession() {
     if (group && slug) initLab(group, slug)
   })
 
-  onUnmounted(async () => {
-    await attemptsStore.stopWatching()
+  onUnmounted(() => {
     graderConnection?.close()
+    attemptsStore.stopWatching()
   })
 
   return {

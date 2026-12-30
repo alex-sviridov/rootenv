@@ -5,7 +5,7 @@ import ChangePasswordForm from '@/components/account/ChangePasswordForm.vue'
 import DeleteAccountSection from '@/components/account/DeleteAccountSection.vue'
 
 const breadcrumbs = useBreadcrumbsStore()
-onMounted(() => breadcrumbs.set([{ label: 'LinuxLab', to: '/' }, { label: 'Account' }]))
+onMounted(() => breadcrumbs.set([{ label: 'Rootenv', to: '/' }, { label: 'Account' }]))
 </script>
 
 <template>

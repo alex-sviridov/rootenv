@@ -18,8 +18,8 @@ Client-side input validation (required fields, email format, password min length
 ## `signUp` auto-logs in
 `signUp` calls `register` then `login` in sequence and sets `user` directly. Rejected: register-only (worse UX, forces a separate login step).
 
-## Separate `historyLoading` for paginated secondary data
-When a store loads both a primary record (e.g. `lastAttempt`) and a paginated list (e.g. `history`), use a second `withHistoryLoading` helper with its own `historyLoading` flag so the main UI is not blocked by history fetches. Both helpers share the same `error` ref. Added in `useAttemptsStore`.
+## Signing out is a full page load
+`App.vue` goes to `/login` with `location.assign` when the user is gone, also from another tab. Resetting every store, socket and subscription by hand is easy to get wrong: it used to leak the previous user's lab and terminal.
 
 ## LabConsole tab state ownership
 Tab state (`tabs`, `activeTabId`) lives in LabView, not LabConsole. LabConsole is a pure display component — it receives tabs as props and emits `select-tab`/`close-tab` back up. This lets LabView control which tabs exist as servers are decommissioned.
@@ -28,13 +28,19 @@ Tab state (`tabs`, `activeTabId`) lives in LabView, not LabConsole. LabConsole i
 All tab panels are mounted once and toggled with `v-show` so the WebSocket connection stays alive when switching tabs. `v-if` would teardown/recreate the WS on every switch.
 
 ## Relay WebSocket URL and auth
-`${proto}://${location.host}/relay/${serverId}/` — uses `location.host` so it works in both dev (through nginx-dev proxy) and production without config. Token is sent as the first WebSocket message (plain text frame) after `onopen`, not in the URL, per the relay interface contract in `memory-relay-interface.md`.
+`openRelay()` in `src/lib/relay.js` uses `location.host`, so it works behind any proxy, and sends the token in the `pb_auth` cookie. The first message is NOT a token: relay-exec would type it into the shell.
 
 ## xterm.js integration
 `@xterm/xterm` + `@xterm/addon-fit` for terminal rendering. Status messages (connecting, errors, disconnection) are written to the terminal buffer itself via `terminal.writeln()` — not HTML overlays — so they render like real terminal output. WebSocket binary frames are passed as `Uint8Array` to `terminal.write()`. `FitAddon` resizes the terminal to fill its container; `ResizeObserver` on the terminal DOM element ensures fit updates when the sidebar/panels resize. `cursorBlink: true`, `cursorStyle: 'block'`, `fontSize: 12` with Tailwind slate theme.
 
-## Canonical container port: 8080
-Both dev (Vite `--port 8080`) and prod (nginx-unprivileged) run on 8080. All k8s manifests (Deployment containerPort, Service, Ingress) and skaffold use 8080. Never use 5173 in manifests — that was the old default before alignment.
+## Ports
+Production (nginx-unprivileged) listens on 8080. The development server (Vite in k3d, HTTPS) listens on 8443.
+
+## Security headers live in `nginx.conf`
+The CSP does not apply in `make dev`. After adding a dependency that loads scripts, styles or images, check the production image.
+
+## UI preferences stay in localStorage
+The `users` collection has no settings field, and PocketBase ignores unknown fields without an error.
 
 ## Production Dockerfile: nginxinc/nginx-unprivileged + explicit USER
 `Dockerfile` uses `nginxinc/nginx-unprivileged:alpine` (runs as uid 101 by default). `USER nginx` must be declared explicitly even though the image already sets it — static scanners (Trivy/Hadolint DS-0002) check for the instruction in the file, not the runtime user.

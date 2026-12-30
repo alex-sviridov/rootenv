@@ -3,6 +3,7 @@ import { ref, onMounted, onUnmounted } from 'vue'
 import { useRouter, RouterLink } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 import { useAttemptsStore } from '@/stores/attempts'
+import { labPath } from '@/lib/labs'
 
 const router = useRouter()
 const user = useUserStore()
@@ -28,6 +29,7 @@ const initials = (u) => u?.email?.[0]?.toUpperCase() ?? '?'
   <div ref="menuRef" class="relative">
     <button
       class="flex items-center gap-2 rounded-lg px-2 py-1 hover:bg-slate-800 transition-colors"
+      aria-label="Account menu"
       @click.stop="toggleMenu"
     >
       <div class="relative w-7 h-7">
@@ -48,7 +50,7 @@ const initials = (u) => u?.email?.[0]?.toUpperCase() ?? '?'
     >
       <template v-if="attempts.activeAttempt">
         <RouterLink
-          :to="{ name: 'lab', params: { slug: attempts.activeAttempt.lab } }"
+          :to="labPath(attempts.activeAttempt.lab)"
           class="flex items-center gap-2 px-4 py-2 text-sm text-green-400 hover:bg-slate-800 hover:text-green-300 transition-colors"
           @click="closeMenu"
         >

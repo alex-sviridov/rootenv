@@ -39,8 +39,8 @@ watch(() => route.params.group, load, { immediate: true })
 watch(group, () => {
   breadcrumbs.set(
     group.value
-      ? [{ label: 'LinuxLab', to: '/' }, { label: group.value.title }]
-      : [{ label: 'LinuxLab' }]
+      ? [{ label: 'Rootenv', to: '/' }, { label: group.value.title }]
+      : [{ label: 'Rootenv' }]
   )
 }, { immediate: true })
 </script>

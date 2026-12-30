@@ -9,10 +9,9 @@ vi.mock('@/api/auth', () => ({
   changePassword: vi.fn(),
   deleteAccount: vi.fn(),
   authRefresh: vi.fn(),
-  updateSettings: vi.fn(),
 }))
 
-import { login, register, logout, getAuthStore, changePassword, deleteAccount as deleteAccountApi, authRefresh, updateSettings } from '@/api/auth'
+import { login, register, logout, getAuthStore, changePassword, deleteAccount as deleteAccountApi, authRefresh } from '@/api/auth'
 import { useUserStore } from '../user'
 
 beforeEach(() => {
@@ -258,7 +257,7 @@ describe('deleteAccount', () => {
 
 describe('init', () => {
   it('leaves user null and resolves authReady when auth store is invalid', async () => {
-    getAuthStore.mockReturnValue({ isValid: false, model: null })
+    getAuthStore.mockReturnValue({ onChange: vi.fn(), isValid: false, model: null })
     const store = useUserStore()
     store.init()
     await store.authReady
@@ -269,7 +268,7 @@ describe('init', () => {
   it('restores user optimistically and updates from server on valid token', async () => {
     const model = { id: 'u1', email: 'a@b.com' }
     const refreshed = { id: 'u1', email: 'a@b.com', verified: true }
-    getAuthStore.mockReturnValue({ isValid: true, model })
+    getAuthStore.mockReturnValue({ onChange: vi.fn(), isValid: true, model })
     authRefresh.mockResolvedValue({ token: 'new-tok', record: refreshed })
     const store = useUserStore()
     store.init()
@@ -281,7 +280,7 @@ describe('init', () => {
 
   it('signs out when authRefresh fails (database wipe case)', async () => {
     const model = { id: 'u1', email: 'a@b.com' }
-    getAuthStore.mockReturnValue({ isValid: true, model })
+    getAuthStore.mockReturnValue({ onChange: vi.fn(), isValid: true, model })
     authRefresh.mockRejectedValue(new Error('404'))
     const store = useUserStore()
     store.init()
@@ -291,60 +290,16 @@ describe('init', () => {
   })
 })
 
-describe('settings', () => {
-  it('returns empty object when user has no settings', () => {
+describe('changes in another tab', () => {
+  it('follows signing out', () => {
+    let notify
+    getAuthStore.mockReturnValue({ isValid: false, onChange: (callback) => { notify = callback } })
     const store = useUserStore()
-    store.user = { id: 'u1' }
-    expect(store.settings).toEqual({})
-  })
-
-  it('returns user settings when present', () => {
-    const store = useUserStore()
-    store.user = { id: 'u1', settings: { dividerConsoleWidth: 320 } }
-    expect(store.settings).toEqual({ dividerConsoleWidth: 320 })
-  })
-
-  it('returns empty object when user is null', () => {
-    const store = useUserStore()
-    expect(store.settings).toEqual({})
-  })
-})
-
-describe('saveSetting', () => {
-  it('merges key into existing settings and calls updateSettings', async () => {
-    updateSettings.mockResolvedValue({})
-    const store = useUserStore()
-    store.user = { id: 'u1', settings: { dividerConsoleWidth: 300 } }
-
-    await store.saveSetting('dividerConsoleWidth', 400)
-
-    expect(store.user.settings).toEqual({ dividerConsoleWidth: 400 })
-    expect(updateSettings).toHaveBeenCalledWith('u1', { dividerConsoleWidth: 400 })
-  })
-
-  it('creates settings from scratch when user has none', async () => {
-    updateSettings.mockResolvedValue({})
-    const store = useUserStore()
+    store.init()
     store.user = { id: 'u1' }
 
-    await store.saveSetting('dividerConsoleWidth', 350)
+    notify('', null)
 
-    expect(store.user.settings).toEqual({ dividerConsoleWidth: 350 })
-    expect(updateSettings).toHaveBeenCalledWith('u1', { dividerConsoleWidth: 350 })
-  })
-
-  it('does not call updateSettings when user is not authenticated', async () => {
-    const store = useUserStore()
-    await store.saveSetting('dividerConsoleWidth', 350)
-    expect(updateSettings).not.toHaveBeenCalled()
-  })
-
-  it('silently ignores API errors', async () => {
-    updateSettings.mockRejectedValue(new Error('network error'))
-    const store = useUserStore()
-    store.user = { id: 'u1', settings: {} }
-
-    await expect(store.saveSetting('dividerConsoleWidth', 300)).resolves.not.toThrow()
-    expect(store.user.settings).toEqual({ dividerConsoleWidth: 300 })
+    expect(store.isAuthenticated).toBe(false)
   })
 })

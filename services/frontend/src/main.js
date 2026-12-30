@@ -11,4 +11,7 @@ const app = createApp(App)
 app.use(createPinia())
 app.use(router)
 
+// After an update of the site an open page asks for scripts that no longer exist.
+window.addEventListener('vite:preloadError', () => window.location.reload())
+
 app.mount('#app')
