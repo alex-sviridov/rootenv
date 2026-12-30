@@ -57,6 +57,21 @@ def validate_folder(path: Path) -> bool:
     return not errors
 
 
+def asset_type_errors(asset: dict) -> list[str]:
+    """Checks what LabEnvironment would refuse only when a user starts the lab."""
+    kind = asset.get("type", "container")
+    if kind not in ("container", "vm"):
+        return [f".type '{kind}' is neither container nor vm"]
+    errors = [
+        f": protocol '{protocol}' does not work with type {kind}"
+        for protocol in asset.get("protocols") or []
+        if (protocol == "console") != (kind == "vm")
+    ]
+    if kind == "vm" and not asset.get("memory"):
+        errors.append(".memory is required for a vm")
+    return errors
+
+
 def validate_lab(path: Path) -> bool:
     lid = lab_id(path)
     errors = []
@@ -105,6 +120,7 @@ def validate_lab(path: Path) -> bool:
                         setup = a.get("setup")
                         if setup is not None and not isinstance(setup, str):
                             errors.append(f"environment.assets[{i}].setup must be a string")
+                        errors.extend(f"environment.assets[{i}]{e}" for e in asset_type_errors(a))
                 if isinstance(content, list):
                     try:
                         exercises = extract_exercises(content)
