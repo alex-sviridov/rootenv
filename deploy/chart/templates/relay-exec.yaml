@@ -1,8 +1,9 @@
 {{- $id := dict "root" . "name" "relay-exec" }}
-{{- $rules := list (dict "apiGroups" (list "") "resources" (list "pods/exec") "verbs" (list "create")) }}
+{{- $rules := list
+  (dict "apiGroups" (list "") "resources" (list "pods/exec") "verbs" (list "create"))
+  (dict "apiGroups" (list "lab.rootenv.io") "resources" (list "labenvironments") "verbs" (list "get")) }}
 {{- if .Values.labs.virtualMachines }}
 {{- $rules = append $rules (dict "apiGroups" (list "subresources.kubevirt.io") "resources" (list "virtualmachineinstances/console") "verbs" (list "get")) }}
-{{- $rules = append $rules (dict "apiGroups" (list "lab.rootenv.io") "resources" (list "labenvironments") "verbs" (list "get")) }}
 {{- end }}
 {{- include "rootenv.labsRole" (merge (dict "rules" $rules) $id) }}
 ---
@@ -58,6 +59,8 @@ spec:
           ports:
             - name: http
               containerPort: 8080
+            - name: checks
+              containerPort: 8081
           readinessProbe:
             httpGet:
               path: /healthz
@@ -91,6 +94,9 @@ spec:
     - name: http
       port: 8080
       targetPort: http
+    - name: checks
+      port: 8081
+      targetPort: checks
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget

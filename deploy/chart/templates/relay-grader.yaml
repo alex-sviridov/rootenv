@@ -34,6 +34,8 @@ spec:
               value: http://backend:8090
             - name: RELAY_LABS_NAMESPACE
               value: {{ .Values.labs.namespace }}
+            - name: RELAY_CHECKS_URL
+              value: http://relay-exec:8081
             # Browsers reconnect by themselves.
             - name: RELAY_DRAIN_TIMEOUT
               value: 0s

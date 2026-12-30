@@ -3,7 +3,7 @@
 Connects the browser to lab environments over WebSocket. Two services share one codebase and serve all lab attempts:
 
 - **relay-exec** opens a shell in a lab pod, or the console of a virtual machine, through the Kubernetes API, and connects to virtual machines over SSH. It keeps no state, so it can run in several replicas.
-- **relay-grader** checks exercises against live terminal output. It keeps state in memory, so it must run as **one replica**.
+- **relay-grader** checks exercises against live terminal output and the state of lab servers. It keeps state in memory, so it must run as **one replica**.
 
 See [ADR 0002](../../docs/adr/0002-two-namespaces-and-shared-relay.md) for the reasons behind this design.
 
@@ -46,6 +46,10 @@ Logs in to the virtual machine over SSH, as the user from the attempt's `LabEnvi
 
 Output is also copied to relay-grader when `RELAY_GRADER_ADDR` is set. Copying never slows a terminal down: if relay-grader is slow or down, the copy is dropped.
 
+**Port 8081:** `GET /checks/<attempt>/<asset>`
+
+Runs the `check` exercises of a server and answers with the ID of each one that passes, one per line, until the client disconnects. The scripts come from the attempt's `LabEnvironment`. **This port has no authentication. A NetworkPolicy must allow only relay-grader to reach it.** See [ADR 0005](../../docs/adr/0005-exercises-that-check-the-server.md).
+
 ## relay-grader
 
 **URL:** `/relay/grade/<attempt>/`
@@ -65,6 +69,8 @@ relay-exec sends output to a second port, one TCP connection per terminal: a JSO
 | `RELAY_ALLOWED_ORIGINS` | empty | extra allowed origins, comma-separated |
 | `RELAY_ATTEMPT_ID` | empty | serve only this attempt |
 | `RELAY_GRADER_ADDR` | empty | relay-exec: `host:port` of relay-grader |
+| `RELAY_CHECKS_PORT` | `8081` | relay-exec: port for running checks |
+| `RELAY_CHECKS_URL` | empty | relay-grader: `http://host:port` of that port; without it `check` exercises cannot pass |
 | `RELAY_SSH_KEY_FILE` | empty | relay-exec: private key for virtual machines; without it there is no `/relay/ssh/` |
 | `RELAY_CLUSTER_DOMAIN` | `cluster.local` | relay-exec: DNS domain of the cluster |
 | `RELAY_GRADER_INTERNAL_PORT` | `8081` | relay-grader: port for terminal output |
@@ -76,14 +82,14 @@ relay-exec sends output to a second port, one TCP connection per terminal: a JSO
 
 In the labs namespace only:
 
-- relay-exec: `create` on `pods/exec`, and `get` on `virtualmachineinstances/console` and `labenvironments` if virtual machines are enabled
+- relay-exec: `create` on `pods/exec`, `get` on `labenvironments`, and `get` on `virtualmachineinstances/console` if virtual machines are enabled
 - relay-grader: `get` on `labenvironments`, `patch` on `labenvironments/status`
 
 ## Structure
 
 ```
 cmd/            entry points of both services
-exec/           shell in a pod, console and SSH of a virtual machine, and the copy of output to relay-grader
+exec/           shell in a pod, console and SSH of a virtual machine, checks, and the copy of output to relay-grader
 grader/         task loading, matching and saving
 pkg/pbclient/   access check against PocketBase
 pkg/relaybase/  connection handling, configuration, graceful shutdown

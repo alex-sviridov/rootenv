@@ -2,9 +2,14 @@ package main
 
 import (
 	"cmp"
+	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"net"
+	"net/http"
 	"os"
+	"time"
 
 	"github.com/alexsviridov/linuxlab/relay/exec"
 	"github.com/alexsviridov/linuxlab/relay/pkg/relaybase"
@@ -28,6 +33,10 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	labs, err := exec.NewLabEnvironments()
+	if err != nil {
+		return err
+	}
 	console, err := exec.NewConsole()
 	if err != nil {
 		return err
@@ -45,7 +54,7 @@ func run() error {
 		"/relay/console/{attempt}/{asset}/{$}": newHandler(console),
 	}
 	if keyFile := os.Getenv("RELAY_SSH_KEY_FILE"); keyFile != "" {
-		ssh, err := newSSH(keyFile)
+		ssh, err := newSSH(keyFile, labs)
 		if err != nil {
 			return fmt.Errorf("ssh: %w", err)
 		}
@@ -54,17 +63,35 @@ func run() error {
 
 	ctx, stop := relaybase.ShutdownContext()
 	defer stop()
+	checks := &exec.Checks{Namespace: cfg.LabsNamespace, Labs: labs, Runner: execer}
+	if err := serveChecks(ctx, checks); err != nil {
+		return err
+	}
 	return relaybase.Run(ctx, cfg, handlers)
 }
 
-func newSSH(keyFile string) (*exec.SSH, error) {
+// serveChecks does not wait for running checks on shutdown: relay-grader connects to another pod.
+func serveChecks(ctx context.Context, checks *exec.Checks) error {
+	ln, err := net.Listen("tcp", ":"+cmp.Or(os.Getenv("RELAY_CHECKS_PORT"), "8081"))
+	if err != nil {
+		return err
+	}
+	mux := http.NewServeMux()
+	mux.Handle("GET /checks/{attempt}/{asset}", checks)
+	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	go func() {
+		if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
+			slog.Error("checks stopped", "err", err)
+		}
+	}()
+	context.AfterFunc(ctx, func() { _ = srv.Close() })
+	return nil
+}
+
+func newSSH(keyFile string, labs *exec.LabEnvironments) (*exec.SSH, error) {
 	key, err := os.ReadFile(keyFile)
 	if err != nil {
 		return nil, err
 	}
-	users, err := exec.NewSSHUsers()
-	if err != nil {
-		return nil, err
-	}
-	return exec.NewSSH(key, cmp.Or(os.Getenv("RELAY_CLUSTER_DOMAIN"), "cluster.local"), users)
+	return exec.NewSSH(key, cmp.Or(os.Getenv("RELAY_CLUSTER_DOMAIN"), "cluster.local"), labs)
 }

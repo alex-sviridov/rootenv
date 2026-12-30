@@ -127,7 +127,7 @@ func TestPodExecURL(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := podExecURL(tc.host, tc.namespace, tc.podName)
+			got := podExecURL(tc.host, tc.namespace, tc.podName, []string{"/bin/sh"}, true)
 			if got.String() != tc.want {
 				t.Errorf("podExecURL:\n got  %s\n want %s", got.String(), tc.want)
 			}

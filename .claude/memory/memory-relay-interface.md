@@ -23,5 +23,6 @@ Full description: `services/relay/README.md`. Contracts other modules depend on:
 
 ## Deployment
 - relay-grader: one replica, `Recreate`. Its port 8081 has no authentication, so a NetworkPolicy must allow only relay-exec.
+- relay-exec: port 8081 (`/checks/<attempt>/<asset>`) runs the `check` exercises of a server for relay-grader. It has no authentication either; a NetworkPolicy must allow only relay-grader.
 - One SSH key per installation (`rootenv-ssh-key`), mounted by relay-exec and labenv-operator. The policy `labs-ssh` lets only relay-exec reach port 22 of VMs.
 - `terminationGracePeriodSeconds` must exceed `RELAY_DRAIN_TIMEOUT`.

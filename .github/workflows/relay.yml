@@ -37,3 +37,5 @@ jobs:
         with:
           version: v2.16.0
           working-directory: services/relay
+      - name: Check the script that runs in lab servers
+        run: shellcheck services/relay/exec/checks.sh

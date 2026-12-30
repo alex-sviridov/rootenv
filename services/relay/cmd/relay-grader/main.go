@@ -27,7 +27,11 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	backend := grader.NewBackend(store)
+	var checker grader.Checker
+	if url := os.Getenv("RELAY_CHECKS_URL"); url != "" {
+		checker = grader.RelayChecker{BaseURL: url}
+	}
+	backend := grader.NewBackend(store, checker)
 
 	internalPort := os.Getenv("RELAY_GRADER_INTERNAL_PORT")
 	if internalPort == "" {

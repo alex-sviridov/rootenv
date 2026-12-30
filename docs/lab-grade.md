@@ -1,6 +1,6 @@
 # Lab Grading
 
-How exercises embedded in lab content get checked automatically, end to end: from the YAML source an author writes, through PocketBase and the Kubernetes operator, to the live regex matching that runs against a student's terminal.
+How exercises embedded in lab content get checked automatically, end to end: from the YAML source an author writes, through PocketBase and the Kubernetes operator, to the live check of a student's terminal or server.
 
 ## Overview
 
@@ -8,7 +8,7 @@ How exercises embedded in lab content get checked automatically, end to end: fro
 lab YAML (```exercise blocks)
    │  labs-sync.py: extract + validate + rewrite placeholders
    ▼
-PocketBase `labs.exercises` field (id, description, type, asset?, template)
+PocketBase `labs.exercises` field (id, description, type, asset?, path?, template)
    │  attempt-controller: copy into LabEnvironment CRD
    ▼
 LabEnvironment.spec.exercises
@@ -42,7 +42,7 @@ chown\s+bob\s+/tmp/labfile
 Field rules:
 
 - **`description`** — required. Shown to the student as the exercise's label.
-- **`type`** — required. `"term"` is the only type relay-grader currently supports.
+- **`type`** — required. `term` searches the terminal's output. `check` runs a script in the server, see [labs/README.md](../labs/README.md#exercises-auto-grading) and [ADR 0005](adr/0005-exercises-that-check-the-server.md).
 - **`asset`** — optional. When present, must match a `name` in the lab's `environment.assets[]`; the exercise is only checked against that asset's terminal output. When omitted, the exercise is lab-wide — it's satisfied if the pattern appears in *any* asset's output.
 - **`template`** — required, and always the last field. For `type: term`, this is **a regular expression matched against the student's terminal output** — not a shell command relay-grader executes. It's satisfied once the pattern appears anywhere in that asset's recent scrollback. Field order otherwise doesn't matter (the parser scans for the four labels by line prefix), and `template:` can span multiple lines — everything from that line to the closing fence is the pattern body verbatim, so multi-line regexes don't need YAML block-scalar syntax.
 
@@ -56,7 +56,7 @@ See [`labs/README.md`](../labs/README.md) for the full lab YAML schema this fits
 
 1. **Extracts and numbers them.** Each exercise gets an ID `"<task#>.<exercise#>"` — the task's 1-indexed position in `content`, a dot, then the exercise's 1-indexed position within that task (resetting per task). The 3rd exercise in the 2nd task is `"2.3"`.
 2. **Validates `asset` references.** If a block names an `asset`, it must match a real asset in the same lab's `environment.assets[]` — otherwise sync fails.
-3. **Rewrites the stored content.** Before uploading to PocketBase, each exercise block's body is replaced with a placeholder containing only `id` and `description` — `type`, `asset`, and `template` never leave the source YAML or reach the frontend:
+3. **Rewrites the stored content.** Before uploading to PocketBase, each exercise block's body is replaced with a placeholder containing only `id` and `description` — `type`, `asset`, `path`, and `template` never leave the source YAML or reach the frontend:
 
    ````markdown
    ```exercise
@@ -67,7 +67,7 @@ See [`labs/README.md`](../labs/README.md) for the full lab YAML schema this fits
 
    The frontend renders this placeholder as a badge (gray = not yet passed, green = passed) using only the `id` to look up its grade.
 
-The full exercise list (`id`, `description`, `type`, `asset`, `template`) is stored separately as an `exercises` field on the `labs` PocketBase collection — never exposed through `labs_userview`, the collection the frontend actually queries.
+The full exercise list (`id`, `description`, `type`, `asset`, `path`, `template`) is stored separately as an `exercises` field on the `labs` PocketBase collection — never exposed through `labs_userview`, the collection the frontend actually queries.
 
 ## Provisioning: from PocketBase to a running grader
 
@@ -82,6 +82,8 @@ relay-exec and relay-grader are shared by all attempts. `RELAY_GRADER_ADDR` tell
 
 **Grading (relay-grader).** For each terminal, relay-grader strips ANSI escape codes, splits the output into lines and keeps the last 10 complete ones. Whenever a line is completed, every exercise that has not passed yet and applies to that asset is matched against these lines.
 
+**Checking the server (relay-grader → relay-exec).** For every server with open `check` exercises relay-grader keeps a request to relay-exec, `GET /checks/<attempt>/<asset>`, as long as the attempt has a terminal or browser connected. relay-exec runs the scripts in the server and answers with a line for each exercise that passes. If the connection is lost or the server is not ready, relay-grader tries again every five seconds.
+
 **Grades are sticky.** A passed exercise stays passed, even when the matching text scrolls away. Passed exercises are saved to the `LabEnvironment` status and survive a relay-grader restart. If saving fails, it is retried on the next output.
 
 **Delivering grades (relay-grader → frontend).** The existing PocketBase-authenticated WebSocket at `/relay/grade/<attemptID>/` sends the full `{"<exerciseId>": true|false, ...}` map as soon as a client connects, and again — a fresh full map, not a diff — every time any exercise's grade changes. The frontend's `useGraderConnection` composable already treats every incoming message as a wholesale replacement of its local grade state, so this "push on every change" behavior required no frontend changes to support.
@@ -90,4 +92,4 @@ relay-exec and relay-grader are shared by all attempts. `RELAY_GRADER_ADDR` tell
 
 - **No auth on the relay-exec → relay-grader link.** Anyone who can reach relay-grader's internal port can pass exercises for any attempt, so a NetworkPolicy must allow only relay-exec.
 - **One relay-grader replica.** Terminals and browsers of an attempt must reach the same process. Attempts do not share locks or buffers, so a slow client affects only its own attempt.
-- **`type: "term"` is the only supported exercise type today.** The design leaves room for other types later, but only regex-against-terminal-scrollback exists now.
+- **No auth on the relay-grader → relay-exec link either.** It can only run the checks that the lab defines, but a NetworkPolicy must still allow only relay-grader.

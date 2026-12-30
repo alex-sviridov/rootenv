@@ -38,14 +38,14 @@ type SSH struct {
 
 // NewSSH creates an SSH that logs in with a private key in PEM format. clusterDomain is the
 // DNS domain of the cluster.
-func NewSSH(privateKey []byte, clusterDomain string, users *SSHUsers) (*SSH, error) {
+func NewSSH(privateKey []byte, clusterDomain string, labs *LabEnvironments) (*SSH, error) {
 	key, err := ssh.ParsePrivateKey(privateKey)
 	if err != nil {
 		return nil, err
 	}
 	return &SSH{
 		key:  key,
-		user: users.User,
+		user: labs.SSHUser,
 		address: func(t Target) string {
 			// The name comes from the headless Service of the attempt.
 			return fmt.Sprintf("%s.a-%s.%s.svc.%s.:22", t.Asset, t.AttemptID, t.Namespace, clusterDomain)
