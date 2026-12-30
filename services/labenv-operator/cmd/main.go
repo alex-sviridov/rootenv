@@ -19,8 +19,11 @@ package main
 import (
 	"errors"
 	"flag"
+	"fmt"
 	"os"
+	"strings"
 
+	"golang.org/x/crypto/ssh"
 	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
@@ -65,6 +68,8 @@ func run() error {
 	maxLabMemory := resource.QuantityValue{Quantity: resource.MustParse("4Gi")}
 	flag.Var(&maxLabMemory, "max-lab-memory", "Memory limit for all assets of one lab together.")
 	virtualMachines := flag.Bool("virtual-machines", false, "Allow assets of type vm. Needs KubeVirt in the cluster.")
+	sshKeyFile := flag.String("ssh-key-file", "",
+		"Private SSH key of relay-exec. Its public part is allowed to log in to virtual machines. Required for them.")
 	metricsAddr := flag.String("metrics-bind-address", "0", "Address for plain HTTP metrics, or 0 to disable them.")
 	probeAddr := flag.String("health-probe-bind-address", ":8081", "Address for health probes.")
 	leaderElect := flag.Bool("leader-elect", false, "Make sure that only one replica is active.")
@@ -75,6 +80,13 @@ func run() error {
 
 	if *labsNamespace == "" {
 		return errors.New("--labs-namespace is required")
+	}
+	var sshPublicKey string
+	if *virtualMachines {
+		var err error
+		if sshPublicKey, err = readPublicKey(*sshKeyFile); err != nil {
+			return fmt.Errorf("--ssh-key-file: %w", err)
+		}
 	}
 	config, err := ctrl.GetConfig()
 	if err != nil {
@@ -99,6 +111,7 @@ func run() error {
 		MaxLabCPU:       maxLabCPU.Quantity,
 		MaxLabMemory:    maxLabMemory.Quantity,
 		VirtualMachines: *virtualMachines,
+		SSHPublicKey:    sshPublicKey,
 	}).SetupWithManager(mgr); err != nil {
 		return err
 	}
@@ -112,4 +125,17 @@ func run() error {
 	}
 	setupLog.Info("starting", "labsNamespace", *labsNamespace)
 	return mgr.Start(ctrl.SetupSignalHandler())
+}
+
+// readPublicKey returns the public part of a private key in the format of authorized_keys.
+func readPublicKey(privateKeyFile string) (string, error) {
+	data, err := os.ReadFile(privateKeyFile)
+	if err != nil {
+		return "", err
+	}
+	key, err := ssh.ParsePrivateKey(data)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key.PublicKey()))), nil
 }

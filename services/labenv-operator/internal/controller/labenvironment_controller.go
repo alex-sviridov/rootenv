@@ -63,7 +63,8 @@ type LabEnvironmentReconciler struct {
 	MaxLabCPU     resource.Quantity // CPU limit for all assets of one lab together
 	MaxLabMemory  resource.Quantity // memory limit for all assets of one lab together
 
-	VirtualMachines bool // the cluster has KubeVirt, and labs may use it
+	VirtualMachines bool   // the cluster has KubeVirt, and labs may use it
+	SSHPublicKey    string // lets relay-exec log in to virtual machines, in authorized_keys format
 }
 
 // The Role must be bound in the labs namespace; the operator has no cluster-wide permissions.

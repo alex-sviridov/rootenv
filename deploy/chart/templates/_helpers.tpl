@@ -33,6 +33,20 @@ app.kubernetes.io/managed-by: {{ .root.Release.Service }}
       key: {{ .key }}
 {{- end }}
 
+{{/* The key that relay-exec logs in to virtual machines with; labenv-operator derives its public part. */}}
+{{- define "rootenv.sshKeyVolume" -}}
+- name: ssh-key
+  secret:
+    secretName: {{ .Values.labs.sshKeySecret | default "rootenv-ssh-key" }}
+    defaultMode: 0440
+{{- end }}
+
+{{- define "rootenv.sshKeyMount" -}}
+- name: ssh-key
+  mountPath: /etc/rootenv-ssh
+  readOnly: true
+{{- end }}
+
 {{/* Pod settings shared by all components. Call with (dict "root" $ "user" 65532) */}}
 {{- define "rootenv.podSpec" -}}
 {{- with .root.Values.image.pullSecrets }}

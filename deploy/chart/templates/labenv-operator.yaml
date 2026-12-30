@@ -44,6 +44,9 @@ spec:
             - --max-lab-cpu={{ .Values.labs.maxCPU }}
             - --max-lab-memory={{ .Values.labs.maxMemory }}
             - --virtual-machines={{ .Values.labs.virtualMachines }}
+            {{- if .Values.labs.virtualMachines }}
+            - --ssh-key-file=/etc/rootenv-ssh/ssh-privatekey
+            {{- end }}
           readinessProbe:
             httpGet:
               path: /readyz
@@ -59,7 +62,13 @@ spec:
           volumeMounts:
             - name: lab-images
               mountPath: /etc/lab-images
+            {{- if .Values.labs.virtualMachines }}
+            {{- include "rootenv.sshKeyMount" . | nindent 12 }}
+            {{- end }}
       volumes:
         - name: lab-images
           configMap:
             name: lab-images
+        {{- if .Values.labs.virtualMachines }}
+        {{- include "rootenv.sshKeyVolume" . | nindent 8 }}
+        {{- end }}

@@ -64,6 +64,9 @@ labs:
   createNamespace: true
   # Allows labs with `type: vm`. Needs KubeVirt in the cluster, see README.md.
   virtualMachines: false
+  # Name of your own Secret of type kubernetes.io/ssh-auth with the key that relay-exec uses to
+  # log in to virtual machines. Required for them with tools that only render the chart.
+  sshKeySecret: ""
   # Limits for all assets of one lab together
   maxCPU: "2"
   maxMemory: 4Gi

@@ -47,6 +47,13 @@ If Cilium replaces kube-proxy, it also needs `socketLB.hostNamespaceOnly=true`; 
 
 Disks of machines are more than 1 GB. A node downloads each one once, and the first lab there waits for it. A machine also needs a few hundred MB of memory more than the lab asks for: mind that in `labs.quota`.
 
+relay-exec logs in to the machines with an SSH key that the chart creates and keeps on upgrades. With tools that only render the chart, create it yourself and set `labs.sshKeySecret`:
+
+```bash
+ssh-keygen -t ed25519 -N '' -f key
+kubectl create secret generic rootenv-vm-key -n rootenv-infra --type=kubernetes.io/ssh-auth --from-file=ssh-privatekey=key
+```
+
 ## Upgrade
 
 Helm never updates CRDs, so apply them first:

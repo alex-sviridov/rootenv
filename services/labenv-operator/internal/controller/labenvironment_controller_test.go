@@ -82,6 +82,7 @@ func startOperator() client.Client {
 		MaxLabCPU:       resource.MustParse("2"),
 		MaxLabMemory:    resource.MustParse("4Gi"),
 		VirtualMachines: true,
+		SSHPublicKey:    "ssh-ed25519 AAAA",
 	}).SetupWithManager(mgr)).To(Succeed())
 	go func() {
 		defer GinkgoRecover()
@@ -350,10 +351,33 @@ var _ = Describe("LabEnvironment operator", Ordered, func() {
 		userData := string(secret.Data["userdata"])
 		Expect(userData).To(HavePrefix("#cloud-config\n"))
 		var config struct {
-			WriteFiles []struct{ Path, Content string } `json:"write_files"`
+			BootCmd    []string                                      `json:"bootcmd"`
+			WriteFiles []struct{ Path, Content, Permissions string } `json:"write_files"`
 		}
 		Expect(yaml.Unmarshal([]byte(userData), &config)).To(Succeed())
 		Expect(config.WriteFiles[0].Content).To(Equal(server.Setup))
+		Expect(config.WriteFiles[0].Permissions).To(Equal("0600"))
+		Expect(config.BootCmd[0]).To(ContainSubstring("--autologin root"))
+		Expect(config.BootCmd[0]).NotTo(ContainSubstring("ssh"))
+	})
+
+	It("lets relay-exec log in over SSH as the user of the lab", func() {
+		server := vmAsset("server-0")
+		server.Protocols = []string{"ssh", "console"}
+		server.User = "student"
+		userData, err := cloudInit(server, "ssh-ed25519 AAAA")
+		Expect(err).NotTo(HaveOccurred())
+		var config struct {
+			BootCmd []string `json:"bootcmd"`
+		}
+		Expect(yaml.Unmarshal(userData, &config)).To(Succeed())
+		Expect(config.BootCmd[0]).To(And(
+			ContainSubstring(`id "student" || useradd -m -s /bin/bash "student"`),
+			ContainSubstring("--autologin student "),
+			ContainSubstring(`cat > "/etc/ssh/rootenv/student"`),
+			ContainSubstring(`exec $SHELL -l" ssh-ed25519 AAAA`+"\n"),
+			Not(ContainSubstring("$USER")),
+		))
 	})
 
 	DescribeTable("follows the state of a virtual machine",
@@ -392,6 +416,23 @@ var _ = Describe("LabEnvironment operator", Ordered, func() {
 	},
 		Entry("exec into a vm", vmAsset("main"), "exec"),
 		Entry("console of a container", asset("main"), "console"),
+		Entry("ssh into a container", asset("main"), "ssh"),
+	)
+
+	DescribeTable("checks the user", func(name string, asset labv1alpha1.Asset, user string, valid bool) {
+		asset.User = user
+		asset.Protocols = nil
+		err := k8sClient.Create(ctx, newEnv(name, asset))
+		if valid {
+			Expect(err).NotTo(HaveOccurred())
+		} else {
+			Expect(apierrors.IsInvalid(err)).To(BeTrue())
+		}
+	},
+		Entry("of a vm", "user1", vmAsset("main"), "student", true),
+		Entry("of a container", "user2", asset("main"), "student", false),
+		Entry("that would be a shell command", "user3", vmAsset("main"), "a; reboot", false),
+		Entry("that would leave the directory", "user4", vmAsset("main"), "../x", false),
 	)
 
 	It("has no access outside the labs namespace", func() {

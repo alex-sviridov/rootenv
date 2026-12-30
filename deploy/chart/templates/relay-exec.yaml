@@ -2,6 +2,7 @@
 {{- $rules := list (dict "apiGroups" (list "") "resources" (list "pods/exec") "verbs" (list "create")) }}
 {{- if .Values.labs.virtualMachines }}
 {{- $rules = append $rules (dict "apiGroups" (list "subresources.kubevirt.io") "resources" (list "virtualmachineinstances/console") "verbs" (list "get")) }}
+{{- $rules = append $rules (dict "apiGroups" (list "lab.rootenv.io") "resources" (list "labenvironments") "verbs" (list "get")) }}
 {{- end }}
 {{- include "rootenv.labsRole" (merge (dict "rules" $rules) $id) }}
 ---
@@ -48,6 +49,12 @@ spec:
               value: relay-grader:8081
             - name: RELAY_DRAIN_TIMEOUT
               value: {{ .Values.relay.drainSeconds }}s
+            {{- if .Values.labs.virtualMachines }}
+            - name: RELAY_SSH_KEY_FILE
+              value: /etc/rootenv-ssh/ssh-privatekey
+            - name: RELAY_CLUSTER_DOMAIN
+              value: {{ .Values.clusterDomain }}
+            {{- end }}
           ports:
             - name: http
               containerPort: 8080
@@ -64,6 +71,12 @@ spec:
             {{- include "rootenv.containerSecurity" . | nindent 12 }}
           resources:
             {{- toYaml .Values.relay.resources | nindent 12 }}
+          {{- if .Values.labs.virtualMachines }}
+          volumeMounts:
+            {{- include "rootenv.sshKeyMount" . | nindent 12 }}
+      volumes:
+        {{- include "rootenv.sshKeyVolume" . | nindent 8 }}
+      {{- end }}
 ---
 apiVersion: v1
 kind: Service

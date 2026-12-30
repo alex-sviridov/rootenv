@@ -106,6 +106,7 @@ spec:
                         - exec
                         - http
                         - console
+                        - ssh
                         type: string
                       maxItems: 5
                       type: array
@@ -122,15 +123,23 @@ spec:
                       - container
                       - vm
                       type: string
+                    user:
+                      description: |-
+                        User is who the terminals of a vm log in as, root by default. A user that the image does
+                        not have is created before setup runs.
+                      pattern: ^[a-z_][-a-z0-9_]{0,31}$
+                      type: string
                   required:
                   - image
                   - name
                   type: object
                   x-kubernetes-validations:
-                  - message: a vm has only the console protocol, and a container does
-                      not have it
-                    rule: '!has(self.protocols) || self.protocols.all(p, (p == ''console'')
-                      == (self.type == ''vm''))'
+                  - message: a vm has only the protocols console and ssh, and a container
+                      has neither
+                    rule: '!has(self.protocols) || self.protocols.all(p, (p in [''console'',
+                      ''ssh'']) == (self.type == ''vm''))'
+                  - message: only a vm has a user
+                    rule: '!has(self.user) || self.type == ''vm'''
                 maxItems: 10
                 type: array
                 x-kubernetes-list-map-keys:

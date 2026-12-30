@@ -17,7 +17,9 @@ limitations under the License.
 package controller
 
 import (
+	"cmp"
 	"context"
+	"slices"
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
@@ -42,7 +44,7 @@ func (r *LabEnvironmentReconciler) ensureVM(
 	var vm kubevirtv1.VirtualMachineInstance
 	err = r.Get(ctx, client.ObjectKeyFromObject(desired), &vm)
 	if apierrors.IsNotFound(err) {
-		secret, err := newCloudInitSecret(env, asset)
+		secret, err := newCloudInitSecret(env, asset, r.SSHPublicKey)
 		if err != nil {
 			return status, err
 		}
@@ -148,8 +150,10 @@ func newVM(
 
 // newCloudInitSecret is needed because cloud-init data inside the machine's spec is limited to
 // 2048 bytes.
-func newCloudInitSecret(env *labv1alpha1.LabEnvironment, asset labv1alpha1.Asset) (*corev1.Secret, error) {
-	userData, err := cloudInit(asset.Setup)
+func newCloudInitSecret(
+	env *labv1alpha1.LabEnvironment, asset labv1alpha1.Asset, sshPublicKey string,
+) (*corev1.Secret, error) {
+	userData, err := cloudInit(asset, sshPublicKey)
 	if err != nil {
 		return nil, err
 	}
@@ -160,21 +164,37 @@ func newCloudInitSecret(env *labv1alpha1.LabEnvironment, asset labv1alpha1.Asset
 }
 
 const (
-	// holdConsole makes the serial console wait for the setup script and then opens a root
-	// shell. It runs on every boot, before the console starts.
+	// defaultUser must match defaultSSHUser in services/relay/exec/sshuser.go.
+	defaultUser = "root"
+
+	// createUser, holdConsole and allowSSH run on every boot, before anyone can log in.
+	createUser = `id "$USER" || useradd -m -s /bin/bash "$USER"
+`
+	// holdConsole makes the serial console wait for the setup script and then opens a shell.
 	holdConsole = `mkdir -p /etc/systemd/system/serial-getty@.service.d
 cat > /etc/systemd/system/serial-getty@.service.d/rootenv.conf <<'EOF'
 [Service]
 TimeoutStartSec=infinity
 ExecStartPre=/bin/sh -c 'until [ -e /var/lib/rootenv/ready ]; do sleep 1; done'
 ExecStart=
-ExecStart=-/sbin/agetty --autologin root --noclear --keep-baud 115200 %I xterm-256color
+ExecStart=-/sbin/agetty --autologin $USER --noclear --keep-baud 115200 %I xterm-256color
 EOF
 systemctl daemon-reload
 `
+	// allowSSH lets relay-exec log in as the user, and nobody else. The key is not in the home
+	// directory, where the user may delete it. Until the setup script has succeeded, a login ends
+	// with status 75, which relay-exec knows as "try again". Refusing the key instead would make
+	// sshd block relay-exec for too many failures.
+	allowSSH = `mkdir -p /etc/ssh/rootenv /etc/ssh/sshd_config.d
+cat > "/etc/ssh/rootenv/$USER" <<'EOF'
+restrict,pty,command="[ -e /var/lib/rootenv/ready ] || exit 75; exec $SHELL -l" $KEY
+EOF
+echo 'AuthorizedKeysFile .ssh/authorized_keys /etc/ssh/rootenv/%u' > /etc/ssh/sshd_config.d/00-rootenv.conf
+`
 	// runSetup runs once, at the end of the first boot. Turning the machine off is how the
 	// operator learns that the script failed.
-	runSetup = `if sh -ex /var/lib/rootenv/setup.sh > /var/log/rootenv-setup.log 2>&1; then
+	runSetup = `install -m 600 /dev/null /var/log/rootenv-setup.log
+if sh -ex /var/lib/rootenv/setup.sh > /var/log/rootenv-setup.log 2>&1; then
   touch /var/lib/rootenv/ready
 else
   # /dev/console may be a screen that the machine does not have.
@@ -187,11 +207,18 @@ fi
 `
 )
 
-func cloudInit(setup string) ([]byte, error) {
+func cloudInit(asset labv1alpha1.Asset, sshPublicKey string) ([]byte, error) {
+	user := cmp.Or(asset.User, defaultUser)
+	boot := createUser + holdConsole
+	if slices.Contains(asset.Protocols, "ssh") {
+		boot += allowSSH
+	}
 	config, err := yaml.Marshal(map[string]any{
-		"bootcmd":     []string{holdConsole},
-		"write_files": []map[string]string{{"path": "/var/lib/rootenv/setup.sh", "content": setup}},
-		"runcmd":      []string{runSetup},
+		"bootcmd": []string{strings.NewReplacer("$USER", user, "$KEY", sshPublicKey).Replace(boot)},
+		"write_files": []map[string]string{{
+			"path": "/var/lib/rootenv/setup.sh", "content": asset.Setup, "permissions": "0600",
+		}},
+		"runcmd": []string{runSetup},
 	})
 	return append([]byte("#cloud-config\n"), config...), err
 }
