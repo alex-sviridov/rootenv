@@ -43,6 +43,7 @@ spec:
             - --cluster-domain={{ .Values.clusterDomain }}
             - --max-lab-cpu={{ .Values.labs.maxCPU }}
             - --max-lab-memory={{ .Values.labs.maxMemory }}
+            - --virtual-machines={{ .Values.labs.virtualMachines }}
           readinessProbe:
             httpGet:
               path: /readyz

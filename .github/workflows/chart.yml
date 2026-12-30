@@ -27,4 +27,5 @@ jobs:
             --set route.enabled=true \
             --set 'route.parentRefs[0].name=public' \
             --set 'route.hostnames[0]=rootenv.example.com' \
+            --set labs.virtualMachines=true \
             --set credentials.existingSecret=rootenv-credentials > /dev/null
