@@ -39,3 +39,4 @@ client-go's SPDY round tripper keeps its connection in a field and is not safe f
 - Clear the connection deadline **before** starting the shell: a session that ends at once closes the connection, and `SetDeadline` would then hide its result.
 - Always read stdin, also without a session. A blocked reader leaves WebSocket pings unanswered, and the session is closed after 30 s.
 - An exit by signal counts as a lost connection: a reboot kills the shell before the connection closes.
+- All VMs accept the same key, and addresses are reused. Never open a shell without naming the machine (`startShell`), or a reconnect may end in the lab of another user.

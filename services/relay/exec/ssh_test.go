@@ -6,6 +6,7 @@ import (
 	"crypto/ed25519"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -29,6 +30,7 @@ type ptyRequest struct {
 type login struct {
 	t       *testing.T
 	user    string
+	command string
 	pty     ptyRequest
 	conn    *ssh.ServerConn
 	channel ssh.Channel
@@ -127,7 +129,10 @@ func serveLogin(t *testing.T, conn net.Conn, config *ssh.ServerConfig, run func(
 			switch r.Type {
 			case "pty-req":
 				_ = ssh.Unmarshal(r.Payload, &l.pty)
-			case "shell":
+			case "exec":
+				var request struct{ Command string }
+				_ = ssh.Unmarshal(r.Payload, &request)
+				l.command = request.Command
 				close(shell)
 			case "window-change":
 				var size struct{ Cols, Rows, WidthPx, HeightPx uint32 }
@@ -159,6 +164,9 @@ func TestSSH_opens_a_terminal(t *testing.T) {
 	s := fakeMachine(t, func(l *login) {
 		if l.user != "student" {
 			t.Errorf("user: got %q", l.user)
+		}
+		if l.command != "a-x1-server-0" {
+			t.Errorf("name of the machine: got %q", l.command)
 		}
 		if l.pty.Term != "xterm-256color" || l.pty.Cols != 120 || l.pty.Rows != 40 {
 			t.Errorf("terminal: got %+v", l.pty)
@@ -223,6 +231,23 @@ func TestSSH_connects_again(t *testing.T) {
 				t.Errorf("output: got %q", output)
 			}
 		})
+	}
+}
+
+func TestSSH_waits_only_as_long_as_there_is_a_lab(t *testing.T) {
+	answers := []error{nil, errors.New("the API server is restarting"), errSSHNotOffered}
+	s := fakeMachine(t, func(l *login) { _ = l.conn.Close() })
+	s.user = func(context.Context, Target) (string, error) {
+		err := answers[0]
+		answers = answers[1:]
+		return "student", err
+	}
+	stdin, _ := io.Pipe()
+	if _, err := runSSH(t, s, stdin, make(chan remotecommand.TerminalSize, 1)); err != errSSHNotOffered {
+		t.Errorf("got %v", err)
+	}
+	if len(answers) != 0 {
+		t.Errorf("%d checks of the lab are missing", len(answers))
 	}
 }
 
@@ -332,7 +357,7 @@ func TestSSHUsers(t *testing.T) {
 		{"x2", "server-0", ""},
 	} {
 		got, err := users.User(context.Background(), Target{Namespace: "ns", AttemptID: c.attempt, Asset: c.asset})
-		if got != c.want || (err != nil) != (c.want == "") {
+		if got != c.want || (c.want == "") != errors.Is(err, errSSHNotOffered) {
 			t.Errorf("%s/%s: got %q, %v", c.attempt, c.asset, got, err)
 		}
 	}

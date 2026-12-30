@@ -365,7 +365,7 @@ var _ = Describe("LabEnvironment operator", Ordered, func() {
 		server := vmAsset("server-0")
 		server.Protocols = []string{"ssh", "console"}
 		server.User = "student"
-		userData, err := cloudInit(server, "ssh-ed25519 AAAA")
+		userData, err := cloudInit(server, "a-x1-server-0", "ssh-ed25519 AAAA")
 		Expect(err).NotTo(HaveOccurred())
 		var config struct {
 			BootCmd []string `json:"bootcmd"`
@@ -375,6 +375,7 @@ var _ = Describe("LabEnvironment operator", Ordered, func() {
 			ContainSubstring(`id "student" || useradd -m -s /bin/bash "student"`),
 			ContainSubstring("--autologin student "),
 			ContainSubstring(`cat > "/etc/ssh/rootenv/student"`),
+			ContainSubstring(`[ \"$SSH_ORIGINAL_COMMAND\" = a-x1-server-0 ] && [ -e /var/lib/rootenv/ready ] || exit 75;`),
 			ContainSubstring(`exec $SHELL -l" ssh-ed25519 AAAA`+"\n"),
 			Not(ContainSubstring("$USER")),
 		))

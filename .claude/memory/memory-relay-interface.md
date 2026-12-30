@@ -18,7 +18,7 @@ Full description: `services/relay/README.md`. Contracts other modules depend on:
 
 ## labenv-operator
 - Lab pods and VirtualMachineInstances are named `a-<attempt>-<asset>` in the labs namespace.
-- A VM login over SSH that ends with status 75 means "setup is not done, try again". relay-exec reads `spec.assets[].user` and `protocols`; an empty user is `root` on both sides.
+- Over SSH relay-exec sends the name `a-<attempt>-<asset>` as the command. The VM answers with status 75 ("try again") if it has another name or setup is not done. relay-exec reads `spec.assets[].user` and `protocols`; an empty user is `root` on both sides.
 - `LabEnvironment` is namespaced, named after the attempt, and has `status.passedExercises []string`. relay-grader owns this field through a merge patch on the status subresource; the operator must keep it.
 
 ## Deployment
