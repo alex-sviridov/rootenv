@@ -70,7 +70,7 @@ flowchart LR
     backend -->|started labs| attempt-controller
     attempt-controller --> labenv-operator
     labenv-operator -->|creates| lab[Lab machines]
-    relay-exec -->|shell or console| lab
+    relay-exec -->|shell, console or SSH| lab
 ```
 
 | Service | What it does |
