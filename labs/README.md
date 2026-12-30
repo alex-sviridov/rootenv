@@ -118,7 +118,7 @@ template:
 ````
 
 - `asset` is required and must be a container; virtual machines are not supported yet.
-- `path` is optional: an absolute path of a file or directory. The script runs when it changes, about a second later. Without `path` it runs every five seconds, for example to check a service or a user. Keep such scripts light.
+- `path` is optional: an absolute path of a file or directory. The script runs when it changes, about a second later, but not more often than every five seconds. Without `path` it runs every five seconds, for example to check a service or a user. Keep such scripts light.
 - The script runs with `sh` as the user of the image, normally root, and has ten seconds. It must not change the server. To check as another user: `su bob -c 'test -r /srv/report'`.
 - It must fail before the student has done the task: it also runs right after `setup`.
 

@@ -22,7 +22,7 @@ template:
 ```
 ````
 
-- With `path` the script runs when the file or directory changes. Without it the script runs every five seconds, for the state of services or users.
+- With `path` the script runs when the file or directory changes. Without it the script runs all the time, for the state of services or users. Either way at least five seconds pass between two runs, so frequent changes do not load the server.
 - The script also runs once at the start. What changed while nobody was watching counts too.
 - A script has ten seconds. A passed exercise stays passed.
 
