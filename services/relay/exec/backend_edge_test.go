@@ -23,7 +23,7 @@ type recordingExecer struct {
 	outputData []byte
 }
 
-func (e *recordingExecer) Exec(ctx context.Context, namespace, podName string, stdin io.Reader, stdout, stderr io.Writer, resize <-chan remotecommand.TerminalSize) error {
+func (e *recordingExecer) Exec(ctx context.Context, target relayexec.Target, stdin io.Reader, stdout, stderr io.Writer, resize <-chan remotecommand.TerminalSize) error {
 	// Drain stdin and resize in background — don't block on either.
 	go io.Copy(io.Discard, stdin) //nolint
 	go func() {
@@ -321,7 +321,7 @@ func TestBackend_ws_disconnect_stops_output(t *testing.T) {
 // noisyExecer prints until its output is closed.
 type noisyExecer struct{}
 
-func (noisyExecer) Exec(_ context.Context, _, _ string, _ io.Reader, stdout, _ io.Writer, _ <-chan remotecommand.TerminalSize) error {
+func (noisyExecer) Exec(_ context.Context, _ relayexec.Target, _ io.Reader, stdout, _ io.Writer, _ <-chan remotecommand.TerminalSize) error {
 	for {
 		if _, err := stdout.Write([]byte("spam\n")); err != nil {
 			return err
@@ -334,7 +334,7 @@ type blockingExecer struct {
 	resizeDone chan []remotecommand.TerminalSize
 }
 
-func (e *blockingExecer) Exec(_ context.Context, _, _ string, stdin io.Reader, _, _ io.Writer, resize <-chan remotecommand.TerminalSize) error {
+func (e *blockingExecer) Exec(_ context.Context, _ relayexec.Target, stdin io.Reader, _, _ io.Writer, resize <-chan remotecommand.TerminalSize) error {
 	go io.Copy(io.Discard, stdin) //nolint
 	var sizes []remotecommand.TerminalSize
 	for sz := range resize {
@@ -350,7 +350,7 @@ type stdinCaptureExecer struct {
 	done      chan struct{}
 }
 
-func (e *stdinCaptureExecer) Exec(_ context.Context, _, _ string, stdin io.Reader, _, _ io.Writer, resize <-chan remotecommand.TerminalSize) error {
+func (e *stdinCaptureExecer) Exec(_ context.Context, _ relayexec.Target, stdin io.Reader, _, _ io.Writer, resize <-chan remotecommand.TerminalSize) error {
 	defer close(e.done)
 	go func() {
 		for range resize {
@@ -367,7 +367,7 @@ type slowResizeExecer struct {
 	done    chan struct{}
 }
 
-func (e *slowResizeExecer) Exec(ctx context.Context, _, _ string, stdin io.Reader, _, _ io.Writer, resize <-chan remotecommand.TerminalSize) error {
+func (e *slowResizeExecer) Exec(ctx context.Context, _ relayexec.Target, stdin io.Reader, _, _ io.Writer, resize <-chan remotecommand.TerminalSize) error {
 	defer close(e.done)
 	go io.Copy(io.Discard, stdin) //nolint
 	select {
@@ -385,7 +385,7 @@ type hangExecer struct {
 	ready chan struct{}
 }
 
-func (e *hangExecer) Exec(ctx context.Context, _, _ string, stdin io.Reader, _, _ io.Writer, resize <-chan remotecommand.TerminalSize) error {
+func (e *hangExecer) Exec(ctx context.Context, _ relayexec.Target, stdin io.Reader, _, _ io.Writer, resize <-chan remotecommand.TerminalSize) error {
 	go io.Copy(io.Discard, stdin) //nolint
 	go func() {
 		for range resize {
