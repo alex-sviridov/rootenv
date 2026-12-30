@@ -23,3 +23,6 @@ X11Forwarding no
 AllowTcpForwarding yes
 PrintMotd no
 AcceptEnv LANG LC_*
+
+# scp uses it since OpenSSH 9.
+Subsystem sftp internal-sftp
