@@ -32,7 +32,9 @@ func podName(s relaybase.Session) string {
 
 // Serve proxies WebSocket ↔ Execer for the session's asset.
 func (b *Backend) Serve(ctx context.Context, conn *websocket.Conn, s relaybase.Session) error {
-	ctx, cancel := context.WithCancel(ctx)
+	// Only the Execer gets this context. Cancelling a read or a write of conn drops the
+	// connection, and the browser would not learn why the session ended.
+	execCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
 	forwarder := NewForwarder(b.GraderAddr, s.AttemptID, s.Asset)
@@ -45,7 +47,7 @@ func (b *Backend) Serve(ctx context.Context, conn *websocket.Conn, s relaybase.S
 
 	execDone := make(chan error, 1)
 	go func() {
-		err := b.Execer.Exec(ctx, b.Namespace, podName(s), stdinR, stdoutW, io.Discard, resizeCh)
+		err := b.Execer.Exec(execCtx, b.Namespace, podName(s), stdinR, stdoutW, io.Discard, resizeCh)
 		execDone <- err
 		_ = stdoutW.Close()
 	}()
