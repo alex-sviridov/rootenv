@@ -177,7 +177,10 @@ systemctl daemon-reload
 	runSetup = `if sh -ex /var/lib/rootenv/setup.sh > /var/log/rootenv-setup.log 2>&1; then
   touch /var/lib/rootenv/ready
 else
-  cat /var/log/rootenv-setup.log > /dev/console
+  # /dev/console may be a screen that the machine does not have.
+  for tty in $(cat /sys/class/tty/console/active); do
+    cat /var/log/rootenv-setup.log > "/dev/$tty"
+  done
   sync
   poweroff
 fi
