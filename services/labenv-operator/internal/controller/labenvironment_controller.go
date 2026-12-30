@@ -47,6 +47,7 @@ const (
 	phaseTerminating = "Terminating"
 
 	reasonNoCapacity = "NoCapacity"
+	reasonInvalid    = "Invalid"
 
 	// capacityRetry is how soon to try again when the labs namespace is full.
 	capacityRetry = 15 * time.Second
@@ -114,7 +115,11 @@ func (r *LabEnvironmentReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 	env.Status.Assets = nil
 	for _, asset := range env.Spec.Assets {
 		status, err := r.ensureAsset(ctx, &env, asset)
-		if err != nil {
+		if apierrors.IsInvalid(err) {
+			// Trying again would not help, and the user would wait for nothing.
+			logf.FromContext(ctx).Error(err, "asset refused by Kubernetes", "asset", asset.Name)
+			status.Phase, status.Reason = phaseFailed, reasonInvalid
+		} else if err != nil {
 			return ctrl.Result{}, err
 		}
 		if status.Reason == reasonNoCapacity {
