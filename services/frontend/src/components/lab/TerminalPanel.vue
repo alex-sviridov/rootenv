@@ -89,11 +89,13 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="relative w-full h-full flex flex-col">
-    <div ref="termEl" class="w-full flex-1 min-h-0 overflow-auto" />
-    <p v-if="protocol === 'console'" class="shrink-0 px-3 py-1.5 text-xs text-slate-500 border-t border-slate-800">
-      Serial console of the machine: always 80×24 characters. Widen the panel for larger text.
-    </p>
+  <div class="relative w-full h-full">
+    <!-- xterm adds itself as the last child, order-last keeps the note below it -->
+    <div ref="termEl" class="w-full h-full overflow-auto flex flex-col [&>.xterm]:shrink-0">
+      <p v-if="protocol === 'console'" class="order-last px-3 py-2 text-xs text-slate-500">
+        Serial console of the machine: always 80×24 characters. Widen the panel for larger text.
+      </p>
+    </div>
     <div
       v-if="showAltWHint"
       class="absolute bottom-4 right-4 flex items-center gap-3 bg-slate-700 text-slate-100 text-sm px-4 py-2 rounded shadow-lg z-50"

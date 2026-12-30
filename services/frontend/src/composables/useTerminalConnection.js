@@ -8,6 +8,7 @@ import { openRelay } from '@/lib/relay'
 const SCROLLBACK_LINES = 10000
 const FONT_SIZE = 12
 const CONSOLE_FONT_SIZE = { min: 10, max: 20 }
+const CONSOLE_NOTE_ROWS = 3 // room for the note below the console, see TerminalPanel.vue
 
 // `protocol` is "exec", a shell in a container, or "console", the serial console of a
 // virtual machine. A serial console cannot be told the window size, so the terminal keeps
@@ -38,7 +39,7 @@ export function useTerminalConnection(attemptId, assetName, protocol) {
   function fitFont() {
     const size = fitAddon.proposeDimensions() // what would fit with the current font
     if (!size?.cols || !size.rows) return // the tab is hidden
-    const scale = Math.min(size.cols / terminal.cols, size.rows / terminal.rows)
+    const scale = Math.min(size.cols / terminal.cols, (size.rows - CONSOLE_NOTE_ROWS) / terminal.rows)
     const fontSize = Math.floor(terminal.options.fontSize * scale)
     terminal.options.fontSize = Math.min(Math.max(fontSize, CONSOLE_FONT_SIZE.min), CONSOLE_FONT_SIZE.max)
   }

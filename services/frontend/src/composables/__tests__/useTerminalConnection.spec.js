@@ -289,7 +289,7 @@ describe('useTerminalConnection', () => {
 
   it.each([
     ['fills the width', { cols: 120, rows: 60 }, 18],
-    ['fits the height', { cols: 200, rows: 28 }, 14],
+    ['fits the height', { cols: 200, rows: 31 }, 14],
     ['stays readable in a narrow panel', { cols: 40, rows: 60 }, 10],
     ['does not become huge', { cols: 400, rows: 200 }, 20],
     ['is kept while the tab is hidden', { cols: NaN, rows: NaN }, 12],
