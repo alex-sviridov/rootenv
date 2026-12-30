@@ -90,7 +90,7 @@ test('an exercise that checks the server', async ({ page }) => {
 
   await page.keyboard.type('echo chown bob:wheel /tmp/labfile; touch /tmp/labfile\n')
   await expect(terminal(page)).toContainText('chown bob:wheel /tmp/labfile')
-  await page.waitForTimeout(3000)
+  await page.waitForTimeout(7000)
   await expect(exercise).toHaveCount(0)
 
   await page.keyboard.type('chown bob:wheel /tmp/labfile\n')

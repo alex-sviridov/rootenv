@@ -2,9 +2,10 @@
 # Runs inside a lab server. checks.go adds one watch per exercise and waits for relay-exec to
 # disconnect.
 
-# watch ID PATH SCRIPT prints ID once SCRIPT succeeds. It tries when PATH changes, or every five
-# seconds without PATH. Editors replace files and a file may not exist yet, so it compares the
-# inode and the change time, which also covers the owner and the mode.
+# watch ID PATH SCRIPT prints ID once SCRIPT succeeds. It tries when PATH changes, or all the time
+# without PATH, but never more often than every five seconds. Editors replace files and a file may
+# not exist yet, so it compares the inode and the change time, which also covers the owner and the
+# mode.
 watch() {
   seen=
   while :; do
@@ -16,7 +17,9 @@ watch() {
         echo "$1"
         return
       fi
+      sleep 5
+    else
+      sleep 1
     fi
-    if [ -n "$2" ]; then sleep 1; else sleep 5; fi
   done
 }

@@ -11,6 +11,8 @@ import (
 	osexec "os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -71,6 +73,7 @@ func TestChecks_follow_a_file(t *testing.T) {
 		t.Skip("needs stat of Linux")
 	}
 	file := filepath.Join(t.TempDir(), "it's a file")
+	runs := filepath.Join(t.TempDir(), "runs")
 	write := func(name, content string) {
 		t.Helper()
 		if err := os.WriteFile(name, []byte(content), 0o600); err != nil {
@@ -79,7 +82,7 @@ func TestChecks_follow_a_file(t *testing.T) {
 	}
 	runner := localRunner{ended: make(chan struct{})}
 	url := serveChecks(t, runner, true, []string{"passed"},
-		exercise{ID: "content", Type: "check", Asset: "main", Path: file, Template: "read -r line < " + shellQuote(file) + "\n[ \"$line\" = 'it works' ]"},
+		exercise{ID: "content", Type: "check", Asset: "main", Path: file, Template: "date +%s%N >> " + shellQuote(runs) + "\nread -r line < " + shellQuote(file) + "\n[ \"$line\" = 'it works' ]"},
 		exercise{ID: "mode", Type: "check", Asset: "main", Path: file, Template: `[ "$(stat -c %a ` + shellQuote(file) + `)" = 640 ]`},
 		exercise{ID: "state", Type: "check", Asset: "main", Template: "echo noise; true"},
 		exercise{ID: "passed", Type: "check", Asset: "main", Template: "true"},
@@ -87,7 +90,7 @@ func TestChecks_follow_a_file(t *testing.T) {
 		exercise{ID: "term", Type: "term", Asset: "main", Template: "true"},
 	)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url+"x1/main", nil)
 	if err != nil {
@@ -118,6 +121,22 @@ func TestChecks_follow_a_file(t *testing.T) {
 		t.Fatal(err)
 	}
 	want("mode")
+
+	times, err := os.ReadFile(runs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var last int64
+	for _, line := range strings.Fields(string(times)) {
+		now, err := strconv.ParseInt(line, 10, 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if gap := time.Duration(now - last); gap < 5*time.Second {
+			t.Errorf("the script ran again after %s", gap)
+		}
+		last = now
+	}
 
 	cancel()
 	select {
