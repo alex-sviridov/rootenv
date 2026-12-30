@@ -43,10 +43,11 @@ content:
 
       ```exercise
       description: Create /tmp/labfile owned by bob:wheel
-      type: term
+      type: check
       asset: server-0
+      path: /tmp/labfile
       template:
-      chown\s+bob:wheel\s+/tmp/labfile
+      [ "$(stat -c %U:%G /tmp/labfile)" = bob:wheel ]
       ```
 
   - title: Set Permissions with chmod
@@ -141,3 +142,6 @@ environment:
       disk: 5Gi
       protocols:
         - exec
+      setup: |
+        useradd bob
+        groupadd wheel

@@ -80,6 +80,25 @@ test('a lab from start to finish', async ({ page }) => {
   })
 })
 
+test('an exercise that checks the server', async ({ page }) => {
+  await register(page, newEmail())
+  await page.goto('/labs/ex200/rhcsa1')
+  await startLab(page)
+  await page.getByRole('button', { name: 'Change File Ownership' }).click()
+  const exercise = page.locator('.exercise-card.passed')
+  await openTerminal(page)
+
+  await page.keyboard.type('echo chown bob:wheel /tmp/labfile; touch /tmp/labfile\n')
+  await expect(terminal(page)).toContainText('chown bob:wheel /tmp/labfile')
+  await page.waitForTimeout(3000)
+  await expect(exercise).toHaveCount(0)
+
+  await page.keyboard.type('chown bob:wheel /tmp/labfile\n')
+  await expect(exercise).toHaveCount(1)
+  await decommission(page).click()
+  await expect(provision(page)).toBeVisible({ timeout: 30_000 })
+})
+
 test('signing out leaves nothing behind', async ({ page, context }) => {
   const email = newEmail()
   await register(page, email)

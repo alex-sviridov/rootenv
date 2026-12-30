@@ -100,11 +100,29 @@ chown\s+bob\s+/tmp/labfile
 ````
 
 - **`description`** — required, shown to the student as the exercise's label.
-- **`type`** — required; `"term"` is the only type relay-grader currently supports.
+- **`type`** — required: `term` searches the terminal's output, `check` runs a script in the server, see below.
 - **`asset`** — optional. If present, must match a `name` in this lab's `environment.assets[]`; the exercise is graded only against that asset's terminal output. Omitted means lab-wide — satisfied if the pattern shows up on *any* asset.
-- **`template`** — required, always the last field. **This is a regular expression matched against the student's terminal output, not a shell command** — it's satisfied once the pattern appears anywhere in that asset's recent scrollback. Everything from the `template:` line to the closing fence is the pattern body verbatim, so multi-line regexes are fine without YAML block-scalar syntax. Field order otherwise doesn't matter.
+- **`template`** — required, always the last field. **For `term` this is a regular expression matched against the student's terminal output, not a shell command** — it's satisfied once the pattern appears anywhere in that asset's recent scrollback. Everything from the `template:` line to the closing fence is the pattern body verbatim, so multi-line regexes are fine without YAML block-scalar syntax. Field order otherwise doesn't matter.
 
-A task may have zero, one, or several exercise blocks. `labs-sync.py` numbers each one `"<task#>.<exercise#>"` (1-indexed, exercise number resets per task), validates any `asset` reference against `environment.assets`, and — only at sync time, for storage — rewrites each block down to just `id` and `description` before it reaches PocketBase, so `type`/`asset`/`template` never reach the frontend.
+**`type: check`** passes when its script succeeds. Prefer it to `term` when the result matters and not the command:
+
+````markdown
+```exercise
+description: Create /tmp/labfile owned by bob:wheel
+type: check
+asset: server-0
+path: /tmp/labfile
+template:
+[ "$(stat -c %U:%G /tmp/labfile)" = bob:wheel ]
+```
+````
+
+- `asset` is required and must be a container; virtual machines are not supported yet.
+- `path` is optional: an absolute path of a file or directory. The script runs when it changes, about a second later. Without `path` it runs every five seconds, for example to check a service or a user. Keep such scripts light.
+- The script runs with `sh` as the user of the image, normally root, and has ten seconds. It must not change the server. To check as another user: `su bob -c 'test -r /srv/report'`.
+- It must fail before the student has done the task: it also runs right after `setup`.
+
+A task may have zero, one, or several exercise blocks. `labs-sync.py` numbers each one `"<task#>.<exercise#>"` (1-indexed, exercise number resets per task), validates any `asset` reference against `environment.assets`, and — only at sync time, for storage — rewrites each block down to just `id` and `description` before it reaches PocketBase, so `type`/`asset`/`path`/`template` never reach the frontend.
 
 See [`docs/lab-grade.md`](../docs/lab-grade.md) for how exercises get graded end to end, from sync through to the live regex matching against a student's terminal.
 
@@ -129,7 +147,7 @@ def test_2_change_owner(lab):
     assert lab["server-0"].host.file("/tmp/labfile").user == "bob"
 ```
 
-`type` runs commands like a student and matches the output against the lab's exercises. `host` is a testinfra host for checking the real state of the server. Tests of one file share the servers and run in order. See `labs/tests/deeplinux/test_deepssh.py`.
+`type` runs commands like a student and matches the output against the lab's exercises; scripts of `check` exercises run after it. `host` is a testinfra host for checking the real state of the server. Tests of one file share the servers and run in order. See `labs/tests/deeplinux/test_deepssh.py`.
 
 ## Images
 
