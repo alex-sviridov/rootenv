@@ -1,9 +1,11 @@
-FROM golang:1.27-alpine AS builder
+# Compiles on the machine that builds the image: Go is unstable in an emulator.
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS builder
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 go build -o /attempt-controller ./cmd/main.go
+ARG TARGETARCH
+RUN CGO_ENABLED=0 GOARCH=$TARGETARCH go build -o /attempt-controller ./cmd/main.go
 
 FROM gcr.io/distroless/static:nonroot
 USER nonroot
