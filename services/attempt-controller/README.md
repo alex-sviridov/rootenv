@@ -40,9 +40,9 @@ Two goroutines run concurrently after startup.
    - otherwise, parse `attempt.expand.lab.environment` and apply (server-side
      apply, field manager `attempt-controller`) a `LabEnvironment` with
      `ownerId`, `ownerName`, `labId`, `ttl`, and `assets` derived from it.
-PocketBase does not answer 401 to an expired or revoked token. It treats the
-client as a guest: lists are empty, records are "not found" and a subscription
-gets no more events. The regular new login is what protects against this.
+PocketBase answers 401 to an expired or revoked token, but a subscription that
+is already open only stops getting events. The regular new login is what
+protects against this.
 
 ### Upstream (Kubernetes → PocketBase)
 

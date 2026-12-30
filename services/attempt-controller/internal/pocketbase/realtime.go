@@ -21,9 +21,8 @@ type realtimeEvent struct {
 // cancelled, reconnecting after backoff whenever the connection fails. onConnect
 // is invoked after every successful (re)connection.
 //
-// Every connection is replaced after maxAge. PocketBase reports neither an expired
-// token nor a subscription that has lost its account: it answers as if to a guest
-// and sends no more events.
+// Every connection is replaced after maxAge. PocketBase does not report that an open
+// subscription has lost its account or its token: it just sends no more events.
 func (c *Client) RunAttemptSubscription(ctx context.Context, handler func(action string, record AttemptRecord), onConnect func(ctx context.Context), maxAge, backoff time.Duration) {
 	for {
 		connCtx, cancel := context.WithTimeout(ctx, maxAge)

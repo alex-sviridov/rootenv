@@ -1,14 +1,17 @@
 FROM alpine:3.21
 
-ARG PB_VERSION=0.40.6
+# After changing the version, copy its lines from checksums.txt of the release to pocketbase.sha256.
+ARG PB_VERSION=0.43.3
 ARG TARGETARCH
 
-ADD https://github.com/pocketbase/pocketbase/releases/download/v${PB_VERSION}/pocketbase_${PB_VERSION}_linux_${TARGETARCH}.zip /tmp/pb.zip
-RUN apk upgrade --no-cache && \
+ADD https://ganigeorgiev.com/meta/pocketbase/pocketbase/download/v${PB_VERSION}/pocketbase_${PB_VERSION}_linux_${TARGETARCH}.zip /tmp/
+COPY pocketbase.sha256 /tmp/
+RUN cd /tmp && grep "pocketbase_${PB_VERSION}_linux_${TARGETARCH}.zip" pocketbase.sha256 | sha256sum -c && \
+    apk upgrade --no-cache && \
     apk add --no-cache unzip ca-certificates && \
-    unzip /tmp/pb.zip -d /app/ && \
+    unzip /tmp/pocketbase_*.zip -d /app/ && \
     apk del unzip && \
-    rm /tmp/pb.zip && \
+    rm /tmp/pocketbase* && \
     addgroup -S -g 10001 backend && adduser -S -u 10001 -G backend backend
 
 WORKDIR /app

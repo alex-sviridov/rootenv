@@ -1,13 +1,4 @@
 # Findings that .github/workflows/security.yml and images.yml accept.
-# PocketBase 0.40.6 is the latest release and is built with Go 1.27.3. After the date the check
-# fails again: look for a new release, or build PocketBase with a current Go.
-vulnerabilities:
-  - {id: CVE-2026-78661, paths: [app/pocketbase], expired_at: 2027-03-01}
-  - {id: CVE-2026-97044, paths: [app/pocketbase], expired_at: 2027-03-01}
-  - {id: CVE-2026-97048, paths: [app/pocketbase], expired_at: 2027-03-01}
-  - {id: CVE-2026-97049, paths: [app/pocketbase], expired_at: 2027-03-01}
-  - {id: CVE-2026-97050, paths: [app/pocketbase], expired_at: 2027-03-01}
-  - {id: CVE-2026-97053, paths: [app/pocketbase], expired_at: 2027-03-01}
 misconfigurations:
   - id: DS-0002
     paths: [labs/images/ubuntu-sshd/Dockerfile]
