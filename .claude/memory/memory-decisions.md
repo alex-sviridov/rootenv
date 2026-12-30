@@ -10,6 +10,6 @@ Learned the hard way:
 - PocketBase answers 401 to an expired or revoked token (since 0.42), even on public endpoints and on sign-in, but an open subscription just goes silent. Never send an old token when signing in. Long-running clients must log in again on a schedule; attempt-controller does it with every new subscription (5 minutes).
 - Saving a user's password in PocketBase, even the same one, revokes their tokens. `scripts/service-account.py` therefore saves only on a mismatch.
 - `make manifests` in the operator writes the CRD and Role into `deploy/chart`; do not edit them there.
-- CI: `images.yml` is the only workflow that publishes. It builds every image of `docker-bake.hcl` together, for amd64 and arm64, after the browser tests; the other workflows only check. `skaffold.yaml` lists the same images with `frontend-dev` instead of `frontend`; add a new service to both.
+- CI: `images.yml` is the only workflow that publishes, and only for a `v*` tag. It builds every image of `docker-bake.hcl` together, for amd64 and arm64, after the browser tests; the other workflows only check. `skaffold.yaml` lists the same images with `frontend-dev` instead of `frontend`; add a new service to both.
 - `images.yml` scans everything in the images, also third-party binaries. Accept a finding only in `.trivyignore.yaml`, for one file and with `expired_at`.
 - Images are built in CI without a cache: a cached `apk upgrade` layer would never get security updates.
