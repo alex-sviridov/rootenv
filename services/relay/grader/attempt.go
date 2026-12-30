@@ -15,6 +15,8 @@ const (
 	storeTimeout  = 5 * time.Second
 	clientTimeout = 2 * time.Second
 
+	defaultRetryDelay = 2 * time.Second
+
 	typeTerm  = "term"
 	typeCheck = "check"
 )
@@ -25,9 +27,9 @@ const (
 type attempt struct {
 	id         string
 	store      Store
-	checker    Checker // nil turns "check" tasks off
-	checkRetry time.Duration
-	refs       int // guarded by Backend.mu
+	checker    Checker       // nil turns "check" tasks off
+	retryDelay time.Duration // for saving and for connecting to checks
+	refs       int           // guarded by Backend.mu
 
 	ctx  context.Context // cancelled by stop when the attempt is released
 	stop context.CancelFunc
@@ -37,7 +39,7 @@ type attempt struct {
 	tasks    []Task
 	patterns map[string]*regexp.Regexp // by task ID; tasks that cannot be graded are absent
 	passed   map[string]bool
-	unsaved  bool
+	retrying bool // a failed save will be repeated
 	clients  map[*websocket.Conn]struct{}
 }
 
@@ -103,26 +105,24 @@ func (a *attempt) grade(asset, output string) {
 		}
 	}
 
-	a.publish(changed)
+	if changed {
+		a.publish()
+	}
 }
 
 // publish saves passed tasks and shows them in the browser.
-func (a *attempt) publish(changed bool) {
-	if changed || a.unsaved {
-		a.save()
-	}
-	if changed {
-		for conn := range a.clients {
-			if err := a.sendGrades(conn); err != nil {
-				slog.Warn("failed to send grades to the browser", "attempt_id", a.id, "err", err)
-				delete(a.clients, conn)
-				_ = conn.CloseNow()
-			}
+func (a *attempt) publish() {
+	a.save()
+	for conn := range a.clients {
+		if err := a.sendGrades(conn); err != nil {
+			slog.Warn("failed to send grades to the browser", "attempt_id", a.id, "err", err)
+			delete(a.clients, conn)
+			_ = conn.CloseNow()
 		}
 	}
 }
 
-// save stores passed tasks. A failed save is retried on the next output.
+// save stores passed tasks, and tries again later if that fails.
 func (a *attempt) save() {
 	var passed []string
 	for _, task := range a.tasks {
@@ -132,11 +132,22 @@ func (a *attempt) save() {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), storeTimeout)
 	defer cancel()
-	err := a.store.Save(ctx, a.id, passed)
-	if err != nil {
+	if err := a.store.Save(ctx, a.id, passed); err != nil {
 		slog.Error("failed to save passed tasks", "attempt_id", a.id, "err", err)
+		if !a.retrying {
+			a.retrying = true
+			time.AfterFunc(a.retryDelay, a.retrySave)
+		}
 	}
-	a.unsaved = err != nil
+}
+
+func (a *attempt) retrySave() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.retrying = false
+	if a.ctx.Err() == nil {
+		a.save()
+	}
 }
 
 // subscribe sends the current grades to conn and then every change.

@@ -61,7 +61,7 @@ func TestChecks_reconnect_until_everything_passed(t *testing.T) {
 	f.wantGrades(client, map[string]bool{"1.1": true})
 
 	stopped := calls.Load()
-	time.Sleep(5 * f.backend.checkRetry)
+	time.Sleep(5 * f.backend.retryDelay)
 	if calls.Load() != stopped {
 		t.Error("checks run although all of them have passed")
 	}
@@ -81,6 +81,23 @@ func TestChecks_stop_after_last_connection(t *testing.T) {
 	<-running
 	_ = client.CloseNow()
 	<-stopped
+}
+
+func TestChecks_disconnect_when_everything_passed(t *testing.T) {
+	stopped := make(chan struct{})
+	checker := fakeChecker(func(ctx context.Context, _, _ string, passed func(string)) error {
+		passed("1.1")
+		<-ctx.Done() // like the script in the server, which waits for the client to go
+		close(stopped)
+		return ctx.Err()
+	})
+	f := newFixtureWithChecker(t, checker, Task{ID: "1.1", Type: "check", Asset: "main"})
+	f.browser("attempt1")
+	select {
+	case <-stopped:
+	case <-time.After(2 * time.Second):
+		t.Error("the checks still run")
+	}
 }
 
 func TestRelayChecker(t *testing.T) {

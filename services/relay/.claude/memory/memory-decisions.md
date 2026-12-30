@@ -43,6 +43,8 @@ client-go's SPDY round tripper keeps its connection in a field and is not safe f
 
 ## Checks in lab servers (2026-12-30, ADR 0005)
 - relay-grader asks, relay-exec runs: only the grader knows that somebody is watching, and only relay-exec may exec.
+- `StreamWithContext` returns while client-go may still write to stdout. Never hand it an `http.ResponseWriter`: a late write crashes the whole process. Read through a pipe, with a limit, because the student is root and can flood the output.
+- One loop with one `stat` per server; a loop per exercise used most of a 100m container.
 - The loop in the server stops when its stdin ends. Never close stdin early, and never let it run without `cat` at the end.
 - The script goes through stdin and the environment, not through arguments: other users can read those.
 - IDs printed by the loop are not trusted; `attempt.pass` accepts only `check` tasks of that server.

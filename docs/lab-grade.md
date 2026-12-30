@@ -82,9 +82,9 @@ relay-exec and relay-grader are shared by all attempts. `RELAY_GRADER_ADDR` tell
 
 **Grading (relay-grader).** For each terminal, relay-grader strips ANSI escape codes, splits the output into lines and keeps the last 10 complete ones. Whenever a line is completed, every exercise that has not passed yet and applies to that asset is matched against these lines.
 
-**Checking the server (relay-grader → relay-exec).** For every server with open `check` exercises relay-grader keeps a request to relay-exec, `GET /checks/<attempt>/<asset>`, as long as the attempt has a terminal or browser connected. relay-exec runs the scripts in the server and answers with a line for each exercise that passes. If the connection is lost or the server is not ready, relay-grader tries again every five seconds.
+**Checking the server (relay-grader → relay-exec).** For every server with open `check` exercises relay-grader keeps a request to relay-exec, `GET /checks/<attempt>/<asset>`, as long as the attempt has a terminal or browser connected. relay-exec runs the scripts in the server and answers with a line for each exercise that passes. If the connection is lost or the server is not ready, relay-grader tries again every two seconds. It disconnects when all checks of the server have passed.
 
-**Grades are sticky.** A passed exercise stays passed, even when the matching text scrolls away. Passed exercises are saved to the `LabEnvironment` status and survive a relay-grader restart. If saving fails, it is retried on the next output.
+**Grades are sticky.** A passed exercise stays passed, even when the matching text scrolls away. Passed exercises are saved to the `LabEnvironment` status and survive a relay-grader restart. If saving fails, it is retried every two seconds.
 
 **Delivering grades (relay-grader → frontend).** The existing PocketBase-authenticated WebSocket at `/relay/grade/<attemptID>/` sends the full `{"<exerciseId>": true|false, ...}` map as soon as a client connects, and again — a fresh full map, not a diff — every time any exercise's grade changes. The frontend's `useGraderConnection` composable already treats every incoming message as a wholesale replacement of its local grade state, so this "push on every change" behavior required no frontend changes to support.
 

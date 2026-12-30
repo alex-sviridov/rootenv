@@ -72,7 +72,7 @@ func newFixtureWithChecker(t *testing.T, checker Checker, tasks ...Task) *fixtur
 	t.Helper()
 	store := &fakeStore{tasks: tasks, passed: map[string][]string{}}
 	backend := NewBackend(store, checker)
-	backend.checkRetry = 10 * time.Millisecond
+	backend.retryDelay = 10 * time.Millisecond
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/{attempt}", func(w http.ResponseWriter, r *http.Request) {
@@ -215,11 +215,10 @@ func TestFailed_save_is_retried(t *testing.T) {
 	client := f.browser("attempt1")
 	f.wantGrades(client, map[string]bool{"1.1": false})
 
-	term := f.terminal("attempt1", "main", "DONE\n")
+	f.terminal("attempt1", "main", "DONE\n")
 	f.wantGrades(client, map[string]bool{"1.1": true}) // shown even though saving failed
 
 	f.store.setFailSave(false)
-	f.send(term, "anything\n")
 	f.eventually("save to be retried", func() bool { return f.store.saved("attempt1") != nil })
 }
 
