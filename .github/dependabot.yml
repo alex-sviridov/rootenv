@@ -1,0 +1,25 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: {interval: weekly}
+    groups:
+      actions: {patterns: ['*']}
+
+  - package-ecosystem: gomod
+    directories: [/services/attempt-controller, /services/labenv-operator, /services/relay]
+    schedule: {interval: weekly}
+    groups:
+      go: {patterns: ['*']}
+
+  - package-ecosystem: npm
+    directory: /services/frontend
+    schedule: {interval: weekly}
+    groups:
+      npm: {patterns: ['*']}
+
+  - package-ecosystem: docker
+    directories: ['/services/**/*', /scripts, '/labs/images/*']
+    schedule: {interval: weekly}
+    groups:
+      docker: {patterns: ['*']}

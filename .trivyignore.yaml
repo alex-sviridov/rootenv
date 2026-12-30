@@ -1,0 +1,20 @@
+# Findings that .github/workflows/security.yml accepts.
+misconfigurations:
+  - id: DS-0002
+    paths: [labs/images/ubuntu-sshd/Dockerfile]
+    statement: Lab machines run init as root in a user namespace
+  - id: KSV-0014
+    paths: [deploy/chart/templates/backend.yaml]
+    statement: PocketBase is the only service with a writable root file system
+  - id: KSV-0053
+    paths: [deploy/chart/templates/relay-exec.yaml]
+    statement: relay-exec opens terminals in lab pods, its Role is limited to the labs namespace
+  - id: KSV-0056
+    paths:
+      - deploy/chart/files/labenv-operator/role.yaml
+      - deploy/chart/templates/labenv-operator.yaml
+    statement: The operator creates the Service and NetworkPolicy of a lab
+secrets:
+  - id: private-key
+    paths: [labs/definitions/deeplinux/deepssh.yaml]
+    statement: Part of the exercise, opens nothing outside the lab

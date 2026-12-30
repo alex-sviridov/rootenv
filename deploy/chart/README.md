@@ -45,7 +45,7 @@ helm upgrade rootenv deploy/chart -n rootenv-infra -f deploy/values.yaml
 
 Open terminals survive an upgrade: an old relay-exec pod stays in `Terminating` until its last terminal closes, at most `relay.drainSeconds`.
 
-`image.tag` is `latest` by default. Pin it to `sha-<commit>` for repeatable installs.
+`image.tag` is `latest` by default. For repeatable installs pin it to a release (`v0.1.0`) or to a commit on `master` (`sha-<first 7 characters>`): CI publishes all images under both.
 
 ## Passwords
 
