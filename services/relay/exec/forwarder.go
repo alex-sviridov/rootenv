@@ -8,7 +8,7 @@ import (
 )
 
 const (
-	forwarderQueue      = 64
+	forwarderQueue      = 256 // a serial console sends almost every character on its own
 	forwarderTimeout    = 5 * time.Second
 	forwarderRetryDelay = 5 * time.Second
 )
@@ -17,9 +17,10 @@ const (
 // naming the attempt and asset, then the raw bytes. It is best effort: output is
 // dropped when relay-grader is slow or down, so the terminal is never affected.
 type Forwarder struct {
-	addr   string
-	header []byte
-	queue  chan []byte
+	addr     string
+	header   []byte
+	queue    chan []byte
+	dropping bool
 }
 
 // NewForwarder starts forwarding to addr. An empty addr disables forwarding.
@@ -39,7 +40,12 @@ func (f *Forwarder) Send(data []byte) {
 	}
 	select {
 	case f.queue <- append([]byte(nil), data...):
+		f.dropping = false
 	default:
+		if !f.dropping {
+			slog.Warn("relay-grader is slow, dropping output", "addr", f.addr)
+		}
+		f.dropping = true
 	}
 }
 
