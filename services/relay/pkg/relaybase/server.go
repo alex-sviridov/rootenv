@@ -99,19 +99,21 @@ func ShutdownContext() (context.Context, context.CancelFunc) {
 	return signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 }
 
-// Run serves handler on route until ctx is cancelled. It then stops accepting
+// Run serves every handler on its route until ctx is cancelled. It then stops accepting
 // connections and waits up to cfg.DrainTimeout for open sessions to finish.
-func Run(ctx context.Context, cfg Config, route string, handler *Handler) error {
+func Run(ctx context.Context, cfg Config, handlers map[string]*Handler) error {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
-	mux.Handle(route, handler)
+	for route, handler := range handlers {
+		mux.Handle(route, handler)
+	}
 	srv := &http.Server{Addr: ":" + cfg.Port, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 
 	failed := make(chan error, 1)
 	go func() { failed <- srv.ListenAndServe() }()
-	slog.Info("relay started", "port", cfg.Port, "route", route)
+	slog.Info("relay started", "port", cfg.Port)
 
 	select {
 	case err := <-failed:
@@ -123,11 +125,13 @@ func Run(ctx context.Context, cfg Config, route string, handler *Handler) error 
 	drainCtx, cancel := context.WithTimeout(context.Background(), cfg.DrainTimeout)
 	defer cancel()
 
-	// Shutdown does not wait for WebSockets, so they are tracked by the handler.
+	// Shutdown does not wait for WebSockets, so they are tracked by the handlers.
 	_ = srv.Shutdown(drainCtx)
 	drained := make(chan struct{})
 	go func() {
-		handler.active.Wait()
+		for _, handler := range handlers {
+			handler.active.Wait()
+		}
 		close(drained)
 	}()
 	select {

@@ -26,13 +26,22 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	backend := &exec.Backend{
-		Namespace:  cfg.LabsNamespace,
-		Execer:     execer,
-		GraderAddr: os.Getenv("RELAY_GRADER_ADDR"),
+	console, err := exec.NewConsole()
+	if err != nil {
+		return err
+	}
+	newHandler := func(execer exec.Execer) *relaybase.Handler {
+		return relaybase.NewHandler(cfg, &exec.Backend{
+			Namespace:  cfg.LabsNamespace,
+			Execer:     execer,
+			GraderAddr: os.Getenv("RELAY_GRADER_ADDR"),
+		})
 	}
 
 	ctx, stop := relaybase.ShutdownContext()
 	defer stop()
-	return relaybase.Run(ctx, cfg, "/relay/exec/{attempt}/{asset}/{$}", relaybase.NewHandler(cfg, backend))
+	return relaybase.Run(ctx, cfg, map[string]*relaybase.Handler{
+		"/relay/exec/{attempt}/{asset}/{$}":    newHandler(execer),
+		"/relay/console/{attempt}/{asset}/{$}": newHandler(console),
+	})
 }
