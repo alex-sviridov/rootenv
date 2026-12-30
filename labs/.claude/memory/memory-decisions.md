@@ -21,3 +21,9 @@ labenv-operator used to override every image with `sleep infinity` and ignore `s
 - `ubuntu-sshd` uses `busybox init` (`inittab`, `respawn`) as PID 1, so a broken `sshd_config` does not kill the server. tini and dumb-init do not restart processes; s6, runit and supervisord need more files or Python.
 - `deepssh.yaml`: `check:` blocks became `term` exercises. All copying goes through workstation, because ca-host must not have access to the servers. admin logs in as root, engineer as `engineer`: sshd `Match` cannot test certificate principals.
 - A `script` exercise type (running a check inside the server) was proposed; the user chose not to add it. State-based grading will be done later through inotify.
+
+## Virtual machines (2026-12-30, ADR 0003)
+
+- Disks have their own version in `labs.images` of the chart: publishing them with every release would make nodes download more than 1 GB again.
+- The build stage must be Fedora. On Debian virt-customize cannot set SELinux labels, so every machine relabels at boot.
+- The CentOS cloud image has nfs-utils but no firewalld or lvm2.

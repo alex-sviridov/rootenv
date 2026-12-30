@@ -43,11 +43,12 @@ environment:
   duration: 90                          # minutes; how long an attempt's VMs live before auto-decommission
   assets:                               # required, non-empty list
     - name: server-0                    # required, unique within the lab
+      type: container                   # optional — container (default) or vm, see below
       image: ubuntu                     # required — container image name
       cpu: 100m                         # required
       memory: 128Mi                     # required
       disk: 5Gi                         # required
-      protocols:                        # required — relay protocols this asset exposes
+      protocols:                        # required — exec for a container, console for a vm
         - exec
       setup: |                          # optional — shell script run once at provision time
         useradd -m -s /bin/bash lab
@@ -57,8 +58,28 @@ Rules:
 - `meta` and `content` are shown to users; `environment` is never exposed to the frontend (see `labs_userview` in the backend).
 - Task order in `content` is the sidebar order.
 - Each entry in `environment.assets` becomes one `servers` record per attempt; the asset's `name` is what the frontend/relay uses to address that server (e.g. in `/relay/exec/<attemptID>/<assetName>/`).
-- `protocols` currently only has one real value in use: `exec` (proxied via relay-exec's `kubectl exec`).
 - `setup` is a shell script executed once, as root, right after the asset's container starts — use it for anything that needs to exist before the student's first command (users, keys, seeded files). It runs with `sh -e`: any failed command stops the asset, and `kubectl logs` shows which one. The terminal opens as root, so the student's own files belong in `/root`.
+
+## Virtual machines
+
+Use `type: vm` when a lab needs a real system: systemd, SELinux, firewalld, LVM, kernel modules or a reboot. For everything else a container starts faster and costs less. A lab may mix both.
+
+```yaml
+    - name: server-0
+      type: vm
+      image: centos-stream9             # a disk from vm-images/, or a public containerDisk
+      cpu: "1"                          # the machine sees it rounded up to whole cores
+      memory: 1536Mi                    # memory of the machine; it needs about 1 GB to boot
+      disk: 5Gi                         # how much it may write; the size it sees comes from the image
+      protocols:
+        - console
+```
+
+- The student watches the machine boot. The prompt appears when `setup` has succeeded, so long scripts are felt as a slow boot.
+- The student can read `setup` inside the machine. Do not put answers there.
+- `console` is a serial line: 80×24, one window per machine.
+- One lab may use 2 CPUs and 4 GiB of memory in total by default (`labs.maxCPU`, `labs.maxMemory` of the chart).
+- `make labs-test` skips labs with virtual machines, because it runs in Docker. Start them with `make dev VM=1`.
 
 ## Exercises (auto-grading)
 
@@ -108,4 +129,4 @@ def test_2_change_owner(lab):
 
 ## Images
 
-`images/` holds Dockerfiles for the container images labs reference by name in `environment.assets[].image` (see [`infra.md`](../docs/infra.md) for how these get built).
+`vm-images/` holds the disks of virtual machines, see its [README](vm-images/README.md). `images/` holds Dockerfiles for the container images labs reference by name in `environment.assets[].image` (see [`infra.md`](../docs/infra.md) for how these get built).

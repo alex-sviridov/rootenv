@@ -1,6 +1,6 @@
 # ADR 0003: Virtual machines with KubeVirt
 
-- **Status:** proposed, not implemented
+- **Status:** accepted, implemented
 - **Date:** 2026-12-30
 
 ## Context
@@ -19,7 +19,7 @@ environment:
     - name: server-0
       type: vm
       image: centos-stream9
-      cpu: 1            # whole cores for a VM
+      cpu: "1"          # the guest sees it rounded up to whole cores
       memory: 1536Mi    # what the guest sees
       disk: 5Gi         # how much the guest may write
       protocols: [console]
@@ -55,7 +55,7 @@ The operator writes the cloud-init data to a Secret, because inline data is limi
 A serial console is a cable, not a session. This has two consequences:
 
 - **One viewer.** KubeVirt closes the first connection when a second one opens. The frontend allows one console tab per server and does not reconnect by itself, or two windows would keep disconnecting each other.
-- **Fixed size.** The console has no resize message. The guest sets 120×32 at login and the frontend shows exactly that. Asking the terminal for its size from the shell prompt was tried and swallowed typed input.
+- **Fixed size.** The console has no resize message. The frontend shows 80×24, which programs in the guest assume anyway. Asking the terminal for its size from the shell prompt was tried and swallowed typed input.
 
 SSH will remove both limits later as one more protocol. Nothing here has to change for it.
 
@@ -83,7 +83,7 @@ A VM disk is a container image with one file in `/disk` (`containerDisk`). It co
 
 ### Deployment
 
-One value, `labs.virtualMachines: false`, turns the feature on. It adds the KubeVirt rules to the two Roles and lets the operator watch VMs, which it cannot do in a cluster without KubeVirt. If it is off, a lab with a VM fails with a clear message.
+One value, `labs.virtualMachines: false`, turns the feature on. It gives relay-exec the right to open consoles and lets the operator watch VMs, which it cannot do in a cluster without KubeVirt. The operator's Role is generated and always contains the KubeVirt rules; without KubeVirt they allow nothing. If it is off, a lab with a VM fails with a clear message.
 
 The cluster needs:
 
@@ -122,11 +122,4 @@ Tested with KubeVirt 1.10 in k3d, with emulation, in a namespace with the polici
 - CPU, memory and storage limits are counted by the quota;
 - an image with `firewalld` and `lvm2`, built from a Dockerfile on Fedora in about five minutes, boots without relabelling.
 
-Not verified: real hardware with `/dev/kvm`, amd64, Cilium, and the admission policy together with a VM.
-
-## Implementation order
-
-1. CRD, operator and `labs-sync --verify`.
-2. Console in the relay, then in the frontend; grader.
-3. Chart value and `make dev VM=1`.
-4. Our own `centos-stream9` image with `firewalld`, and `nfsdebug11` as the first VM lab.
+Not verified: real hardware with `/dev/kvm`, amd64 and Cilium.
