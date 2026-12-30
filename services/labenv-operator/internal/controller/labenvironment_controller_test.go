@@ -42,13 +42,16 @@ import (
 	labv1alpha1 "github.com/alex-sviridov/rootenv/services/labenv-operator/api/v1alpha1"
 )
 
-const labsNamespace = "rootenv-labs"
+const (
+	labsNamespace = "rootenv-labs"
+	operatorUser  = "operator"
+)
 
 // startOperator runs the operator as a user whose only permissions are the generated Role,
 // bound in the labs namespace.
 func startOperator() client.Client {
 	GinkgoHelper()
-	Expect(k8sClient.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: labsNamespace}})).To(Succeed())
+	Expect(k8sClient.Create(ctx, &corev1.Namespace{Name: labsNamespace})).To(Succeed())
 
 	data, err := os.ReadFile(filepath.Join(
 		"..", "..", "..", "..", "deploy", "chart", "files", "labenv-operator", "role.yaml"))
@@ -58,12 +61,12 @@ func startOperator() client.Client {
 	Expect(role.Kind).To(Equal("Role"))
 	Expect(k8sClient.Create(ctx, &role)).To(Succeed())
 	Expect(k8sClient.Create(ctx, &rbacv1.RoleBinding{
-		ObjectMeta: metav1.ObjectMeta{Name: "operator", Namespace: labsNamespace},
-		Subjects:   []rbacv1.Subject{{Kind: "User", Name: "operator", APIGroup: rbacv1.GroupName}},
-		RoleRef:    rbacv1.RoleRef{Kind: "Role", Name: role.Name, APIGroup: rbacv1.GroupName},
+		Name: operatorUser, Namespace: labsNamespace,
+		Subjects: []rbacv1.Subject{{Kind: "User", Name: operatorUser, APIGroup: rbacv1.GroupName}},
+		RoleRef:  rbacv1.RoleRef{Kind: "Role", Name: role.Name, APIGroup: rbacv1.GroupName},
 	})).To(Succeed())
 
-	user, err := testEnv.AddUser(envtest.User{Name: "operator"}, nil)
+	user, err := testEnv.AddUser(envtest.User{Name: operatorUser}, nil)
 	Expect(err).NotTo(HaveOccurred())
 	mgr, err := ctrl.NewManager(user.Config(), ctrl.Options{
 		Scheme:  scheme.Scheme,
@@ -90,8 +93,8 @@ func startOperator() client.Client {
 
 func newEnv(name string, assets ...labv1alpha1.Asset) *labv1alpha1.LabEnvironment {
 	return &labv1alpha1.LabEnvironment{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: labsNamespace},
-		Spec:       labv1alpha1.LabEnvironmentSpec{OwnerId: "owner", LabId: "lab", Assets: assets},
+		Name: name, Namespace: labsNamespace,
+		Spec: labv1alpha1.LabEnvironmentSpec{OwnerId: "owner", LabId: "lab", Assets: assets},
 	}
 }
 
@@ -253,8 +256,8 @@ var _ = Describe("LabEnvironment operator", Ordered, func() {
 
 	It("waits for capacity when the namespace quota is used up", func() {
 		quota := &corev1.ResourceQuota{
-			ObjectMeta: metav1.ObjectMeta{Name: "labs", Namespace: labsNamespace},
-			Spec:       corev1.ResourceQuotaSpec{Hard: corev1.ResourceList{corev1.ResourcePods: resource.MustParse("1")}},
+			Name: "labs", Namespace: labsNamespace,
+			Spec: corev1.ResourceQuotaSpec{Hard: corev1.ResourceList{corev1.ResourcePods: resource.MustParse("1")}},
 		}
 		Expect(k8sClient.Create(ctx, quota)).To(Succeed())
 		// There is no quota controller in envtest, so the status is filled in here.
@@ -305,8 +308,8 @@ var _ = Describe("LabEnvironment operator", Ordered, func() {
 		Expect(apierrors.IsForbidden(operatorClient.List(ctx, &corev1.PodList{}))).To(BeTrue())
 		Expect(apierrors.IsForbidden(operatorClient.List(ctx, &corev1.SecretList{}, client.InNamespace(labsNamespace)))).To(BeTrue())
 		pod := &corev1.Pod{
-			ObjectMeta: metav1.ObjectMeta{Name: "x", Namespace: "default"},
-			Spec:       corev1.PodSpec{Containers: []corev1.Container{{Name: "x", Image: "x"}}},
+			Name: "x", Namespace: "default",
+			Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "x", Image: "x"}}},
 		}
 		Expect(apierrors.IsForbidden(operatorClient.Create(context.Background(), pod))).To(BeTrue())
 	})
