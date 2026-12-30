@@ -19,7 +19,6 @@ func podExecURL(host, namespace, podName string) *url.URL {
 		"command": {"/bin/sh"},
 		"stdin":   {"true"},
 		"stdout":  {"true"},
-		"stderr":  {"true"},
 		"tty":     {"true"},
 	}
 	u.RawQuery = q.Encode()
@@ -53,7 +52,7 @@ func NewKubeExecer() (*KubeExecer, error) {
 	return &KubeExecer{config: cfg}, nil
 }
 
-func (k *KubeExecer) Exec(ctx context.Context, target Target, stdin io.Reader, stdout, stderr io.Writer, resize <-chan remotecommand.TerminalSize) error {
+func (k *KubeExecer) Exec(ctx context.Context, target Target, stdin io.Reader, stdout io.Writer, resize <-chan remotecommand.TerminalSize) error {
 	// An SPDY transport keeps its connection in a field. Sharing one would let simultaneous
 	// sessions end up in each other's terminals.
 	exec, err := remotecommand.NewSPDYExecutor(k.config, "POST", podExecURL(k.config.Host, target.Namespace, target.Name()))
@@ -63,7 +62,6 @@ func (k *KubeExecer) Exec(ctx context.Context, target Target, stdin io.Reader, s
 	return exec.StreamWithContext(ctx, remotecommand.StreamOptions{
 		Stdin:             stdin,
 		Stdout:            stdout,
-		Stderr:            stderr,
 		Tty:               true,
 		TerminalSizeQueue: &chanSizeQueue{ch: resize},
 	})
