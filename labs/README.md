@@ -77,7 +77,7 @@ Use `type: vm` when a lab needs a real system: systemd, SELinux, firewalld, LVM,
         - console
 ```
 
-- The student watches the machine boot. The prompt appears when `setup` has succeeded, so long scripts are felt as a slow boot.
+- The student watches the machine boot. The prompt appears when `setup` has succeeded, so long scripts are felt as a slow boot. After ten minutes the script counts as failed.
 - `user` is created before `setup` runs if the image does not have it. `setup` runs as root and may add rights: `echo "student ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/student`.
 - A student who is root can read `setup` inside the machine. Do not put answers there.
 - `ssh` is a normal terminal: it fills the window, and every click opens another one. It waits until the machine is ready, also after a reboot. It needs a running sshd and port 22, so always offer `console` too.
