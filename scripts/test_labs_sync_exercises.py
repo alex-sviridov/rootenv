@@ -4,7 +4,10 @@ import pytest
 import yaml as _yaml
 from pathlib import Path
 
-from labs_sync_exercises import parse_exercise_block, extract_exercises, validate_exercise_assets, rewrite_content_with_placeholders
+from labs_sync_exercises import (
+    exercise_type_errors, extract_exercises, parse_exercise_block, rewrite_content_with_placeholders,
+    validate_exercise_assets,
+)
 
 
 def test_parse_exercise_block_basic():
@@ -19,6 +22,7 @@ def test_parse_exercise_block_basic():
         "description": "Create /tmp/labfile owned by bob",
         "type": "term",
         "asset": None,
+        "path": None,
         "template": "test -O /tmp/labfile",
     }
 
@@ -94,7 +98,7 @@ def test_extract_exercises_single_task_single_exercise():
     result = extract_exercises(content)
     assert result == [{
         "id": "1.1", "description": "d1", "type": "term",
-        "asset": None, "template": "echo hi",
+        "asset": None, "path": None, "template": "echo hi",
     }]
 
 
@@ -251,4 +255,19 @@ def test_labs_sync_validate_lab_passes_with_valid_exercise(tmp_path):
 ])
 def test_labs_sync_asset_type(asset, error):
     errors = _load_labs_sync().asset_type_errors(asset)
+    assert (errors == []) if error is None else (error in errors[0])
+
+
+@pytest.mark.parametrize("exercise, error", [
+    ({"type": "term"}, None),
+    ({"type": "check", "asset": "server-0"}, None),
+    ({"type": "check", "asset": "server-0", "path": "/etc/fstab"}, None),
+    ({"type": "file", "asset": "server-0"}, "type 'file'"),
+    ({"type": "check"}, "needs an asset"),
+    ({"type": "check", "asset": "vm-0"}, "does not work with a vm"),
+    ({"type": "check", "asset": "server-0", "path": "etc/fstab"}, "not absolute"),
+    ({"type": "term", "path": "/etc/fstab"}, "only for type check"),
+])
+def test_exercise_type(exercise, error):
+    errors = exercise_type_errors([{"id": "1.1", "asset": None, "path": None, **exercise}], {"vm-0"})
     assert (errors == []) if error is None else (error in errors[0])

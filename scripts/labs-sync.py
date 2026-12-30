@@ -7,7 +7,9 @@ from pathlib import Path
 import yaml
 
 from pocketbase import api, authenticate, check_available, load_env
-from labs_sync_exercises import extract_exercises, validate_exercise_assets, rewrite_content_with_placeholders
+from labs_sync_exercises import (
+    exercise_type_errors, extract_exercises, rewrite_content_with_placeholders, validate_exercise_assets,
+)
 
 _SLUG_RE = re.compile(r'^[A-Za-z0-9]+$')
 
@@ -135,6 +137,8 @@ def validate_lab(path: Path) -> bool:
                         exercises = extract_exercises(content)
                         asset_names = {a.get("name") for a in assets if isinstance(a, dict)}
                         errors.extend(validate_exercise_assets(exercises, asset_names))
+                        vm_names = {a.get("name") for a in assets if isinstance(a, dict) and a.get("type") == "vm"}
+                        errors.extend(exercise_type_errors(exercises, vm_names))
                     except ValueError as e:
                         errors.append(f"exercise parse error: {e}")
         except yaml.YAMLError as e:

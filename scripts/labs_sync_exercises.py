@@ -3,19 +3,20 @@
 import re
 import copy
 
-_LABELS = ("description", "type", "asset")
+_LABELS = ("description", "type", "asset", "path")
+TYPES = ("term", "check")
 _FENCE_RE = re.compile(r'```exercise\n(.*?)\n```', re.DOTALL)
 
 
 def parse_exercise_block(body: str) -> dict:
     """Parse the body of a ```exercise fenced block (everything between the
-    fence lines) into {description, type, asset, template}.
+    fence lines) into {description, type, asset, path, template}.
 
     Fields are matched by their `label:` prefix, not by line position.
     Everything after the `template:` line becomes the template body verbatim.
     """
     lines = body.splitlines()
-    fields = {"description": None, "type": None, "asset": None}
+    fields = dict.fromkeys(_LABELS)
     template_lines = None
 
     i = 0
@@ -44,6 +45,7 @@ def parse_exercise_block(body: str) -> dict:
         "description": fields["description"],
         "type": fields["type"],
         "asset": fields["asset"] or None,
+        "path": fields["path"] or None,
         "template": "\n".join(template_lines).rstrip("\n"),
     }
 
@@ -75,6 +77,25 @@ def validate_exercise_assets(exercises: list[dict], asset_names: set[str]) -> li
         asset = ex.get("asset")
         if asset and asset not in asset_names:
             errors.append(f"exercise {ex['id']}: asset '{asset}' not found in environment.assets")
+    return errors
+
+
+def exercise_type_errors(exercises: list[dict], vm_names: set[str]) -> list[str]:
+    """Check what relay-grader would otherwise silently never pass."""
+    errors = []
+    for ex in exercises:
+        where = f"exercise {ex['id']}"
+        if ex["type"] not in TYPES:
+            errors.append(f"{where}: type '{ex['type']}' is not one of {', '.join(TYPES)}")
+        if ex["type"] == "check":
+            if not ex["asset"]:
+                errors.append(f"{where}: type check needs an asset")
+            if ex["asset"] in vm_names:
+                errors.append(f"{where}: type check does not work with a vm yet")
+            if ex["path"] and not ex["path"].startswith("/"):
+                errors.append(f"{where}: path '{ex['path']}' is not absolute")
+        elif ex["path"]:
+            errors.append(f"{where}: path is only for type check")
     return errors
 
 
