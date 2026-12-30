@@ -1,0 +1,162 @@
+package exec
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	osexec "os/exec"
+	"path/filepath"
+	"runtime"
+	"testing"
+	"time"
+)
+
+// localRunner runs commands on this machine instead of a lab server.
+type localRunner struct{ ended chan struct{} }
+
+func (l localRunner) Run(ctx context.Context, _ Target, command []string, stdin io.Reader, stdout io.Writer) error {
+	defer close(l.ended)
+	cmd := osexec.Command(command[0], command[1:]...)
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		return err
+	}
+	go func() { _, _ = io.Copy(in, stdin) }()
+	cmd.Stdout = stdout
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	// Kubernetes closes stdin of the command when the connection is lost.
+	context.AfterFunc(ctx, func() { _ = in.Close() })
+	return cmd.Wait()
+}
+
+// serveChecks returns the URL of Checks for a lab with the given exercises.
+func serveChecks(t *testing.T, runner Runner, ready bool, passed []string, exercises ...exercise) string {
+	var env labEnvironment
+	env.Spec.Exercises = exercises
+	env.Status.PassedExercises = passed
+	body, err := json.Marshal(env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]map[string]any
+	if err := json.Unmarshal(body, &fields); err != nil {
+		t.Fatal(err)
+	}
+	fields["status"]["assets"] = []map[string]any{{"name": "main", "ready": ready}}
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/apis/lab.rootenv.io/v1alpha1/namespaces/ns/labenvironments/x1" {
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(fields)
+	}))
+	t.Cleanup(api.Close)
+	mux := http.NewServeMux()
+	mux.Handle("GET /checks/{attempt}/{asset}", &Checks{
+		Namespace: "ns", Labs: &LabEnvironments{host: api.URL, client: api.Client()}, Runner: runner,
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return srv.URL + "/checks/"
+}
+
+func TestChecks_follow_a_file(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("needs stat of Linux")
+	}
+	file := filepath.Join(t.TempDir(), "it's a file")
+	write := func(name, content string) {
+		t.Helper()
+		if err := os.WriteFile(name, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runner := localRunner{ended: make(chan struct{})}
+	url := serveChecks(t, runner, true, []string{"passed"},
+		exercise{ID: "content", Type: "check", Asset: "main", Path: file, Template: "read -r line < " + shellQuote(file) + "\n[ \"$line\" = 'it works' ]"},
+		exercise{ID: "mode", Type: "check", Asset: "main", Path: file, Template: `[ "$(stat -c %a ` + shellQuote(file) + `)" = 640 ]`},
+		exercise{ID: "state", Type: "check", Asset: "main", Template: "echo noise; true"},
+		exercise{ID: "passed", Type: "check", Asset: "main", Template: "true"},
+		exercise{ID: "elsewhere", Type: "check", Asset: "other", Template: "true"},
+		exercise{ID: "term", Type: "term", Asset: "main", Template: "true"},
+	)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url+"x1/main", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	lines := bufio.NewScanner(resp.Body)
+	want := func(id string) {
+		t.Helper()
+		if !lines.Scan() || lines.Text() != id {
+			t.Fatalf("got %q (%v), want %q", lines.Text(), lines.Err(), id)
+		}
+	}
+
+	want("state")
+	write(file, "wrong")
+	time.Sleep(1500 * time.Millisecond) // the check sees the wrong content first
+	write(file+".new", "it works\n")
+	if err := os.Rename(file+".new", file); err != nil {
+		t.Fatal(err)
+	}
+	want("content")
+	if err := os.Chmod(file, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	want("mode")
+
+	cancel()
+	select {
+	case <-runner.ended:
+	case <-time.After(5 * time.Second):
+		t.Error("the script still runs after the client has gone")
+	}
+}
+
+type noRunner struct{ t *testing.T }
+
+func (n noRunner) Run(context.Context, Target, []string, io.Reader, io.Writer) error {
+	n.t.Error("nothing should run")
+	return nil
+}
+
+func TestChecks_do_not_run(t *testing.T) {
+	check := exercise{ID: "1.1", Type: "check", Asset: "main", Template: "true"}
+	for name, c := range map[string]struct {
+		ready  bool
+		passed []string
+		path   string
+		status int
+	}{
+		"while the server is not ready": {false, nil, "x1/main", http.StatusServiceUnavailable},
+		"when all have passed":          {true, []string{"1.1"}, "x1/main", http.StatusOK},
+		"on an unknown server":          {true, nil, "x1/other", http.StatusServiceUnavailable},
+		"in an unknown lab":             {true, nil, "x2/main", http.StatusNotFound},
+		"with an unsafe name":           {true, nil, "x-1/main", http.StatusBadRequest},
+	} {
+		t.Run(name, func(t *testing.T) {
+			resp, err := http.Get(serveChecks(t, noRunner{t}, c.ready, c.passed, check) + c.path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = resp.Body.Close()
+			if resp.StatusCode != c.status {
+				t.Errorf("status %d, want %d", resp.StatusCode, c.status)
+			}
+		})
+	}
+}

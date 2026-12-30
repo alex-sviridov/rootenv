@@ -322,7 +322,7 @@ func TestSSH_reads_input_while_it_waits(t *testing.T) {
 
 func TestNewSSH(t *testing.T) {
 	_, encoded := newKey(t)
-	s, err := NewSSH(encoded, "cluster.test", &SSHUsers{})
+	s, err := NewSSH(encoded, "cluster.test", &LabEnvironments{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -330,12 +330,12 @@ func TestNewSSH(t *testing.T) {
 	if got := s.address(Target{Namespace: "rootenv-labs", AttemptID: "x1", Asset: "server-0"}); got != want {
 		t.Errorf("address: got %q, want %q", got, want)
 	}
-	if _, err := NewSSH([]byte("no key"), "cluster.test", &SSHUsers{}); err == nil {
+	if _, err := NewSSH([]byte("no key"), "cluster.test", &LabEnvironments{}); err == nil {
 		t.Error("expected an error for a broken key")
 	}
 }
 
-func TestSSHUsers(t *testing.T) {
+func TestSSHUser(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/apis/lab.rootenv.io/v1alpha1/namespaces/ns/labenvironments/x1" {
 			http.NotFound(w, r)
@@ -347,7 +347,7 @@ func TestSSHUsers(t *testing.T) {
 			{"name": "server-2", "protocols": ["console"]}]}}`)
 	}))
 	defer srv.Close()
-	users := &SSHUsers{host: srv.URL, client: srv.Client()}
+	labs := &LabEnvironments{host: srv.URL, client: srv.Client()}
 
 	for _, c := range []struct{ attempt, asset, want string }{
 		{"x1", "server-0", "student"},
@@ -356,7 +356,7 @@ func TestSSHUsers(t *testing.T) {
 		{"x1", "server-3", ""},
 		{"x2", "server-0", ""},
 	} {
-		got, err := users.User(context.Background(), Target{Namespace: "ns", AttemptID: c.attempt, Asset: c.asset})
+		got, err := labs.SSHUser(context.Background(), Target{Namespace: "ns", AttemptID: c.attempt, Asset: c.asset})
 		if got != c.want || (c.want == "") != errors.Is(err, errSSHNotOffered) {
 			t.Errorf("%s/%s: got %q, %v", c.attempt, c.asset, got, err)
 		}

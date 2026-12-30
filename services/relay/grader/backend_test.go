@@ -65,8 +65,14 @@ type fixture struct {
 
 func newFixture(t *testing.T, tasks ...Task) *fixture {
 	t.Helper()
+	return newFixtureWithChecker(t, nil, tasks...)
+}
+
+func newFixtureWithChecker(t *testing.T, checker Checker, tasks ...Task) *fixture {
+	t.Helper()
 	store := &fakeStore{tasks: tasks, passed: map[string][]string{}}
-	backend := NewBackend(store)
+	backend := NewBackend(store, checker)
+	backend.checkRetry = 10 * time.Millisecond
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/{attempt}", func(w http.ResponseWriter, r *http.Request) {

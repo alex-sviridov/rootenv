@@ -40,3 +40,9 @@ client-go's SPDY round tripper keeps its connection in a field and is not safe f
 - Always read stdin, also without a session. A blocked reader leaves WebSocket pings unanswered, and the session is closed after 30 s.
 - An exit by signal counts as a lost connection: a reboot kills the shell before the connection closes.
 - All VMs accept the same key, and addresses are reused. Never open a shell without naming the machine (`startShell`), or a reconnect may end in the lab of another user.
+
+## Checks in lab servers (2026-12-30, ADR 0005)
+- relay-grader asks, relay-exec runs: only the grader knows that somebody is watching, and only relay-exec may exec.
+- The loop in the server stops when its stdin ends. Never close stdin early, and never let it run without `cat` at the end.
+- The script goes through stdin and the environment, not through arguments: other users can read those.
+- IDs printed by the loop are not trusted; `attempt.pass` accepts only `check` tasks of that server.

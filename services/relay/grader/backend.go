@@ -1,9 +1,10 @@
-// Package grader checks lab exercises against live terminal output.
+// Package grader checks lab exercises against live terminal output and the state of lab servers.
 package grader
 
 import (
 	"context"
 	"sync"
+	"time"
 
 	"github.com/alexsviridov/linuxlab/relay/pkg/relaybase"
 	"github.com/coder/websocket"
@@ -12,14 +13,17 @@ import (
 // Backend implements relaybase.Backend. It keeps the state of every attempt that
 // has an open terminal or browser connection.
 type Backend struct {
-	store Store
+	store      Store
+	checker    Checker
+	checkRetry time.Duration
 
 	mu       sync.Mutex
 	attempts map[string]*attempt
 }
 
-func NewBackend(store Store) *Backend {
-	return &Backend{store: store, attempts: make(map[string]*attempt)}
+// NewBackend creates a Backend. Without a checker, "check" tasks cannot pass.
+func NewBackend(store Store, checker Checker) *Backend {
+	return &Backend{store: store, checker: checker, checkRetry: defaultCheckRetry, attempts: make(map[string]*attempt)}
 }
 
 // Serve sends grades to the client until it disconnects.
@@ -48,7 +52,8 @@ func (b *Backend) acquire(attemptID string) (*attempt, error) {
 	b.mu.Lock()
 	a := b.attempts[attemptID]
 	if a == nil {
-		a = &attempt{id: attemptID, store: b.store}
+		a = &attempt{id: attemptID, store: b.store, checker: b.checker, checkRetry: b.checkRetry}
+		a.ctx, a.stop = context.WithCancel(context.Background())
 		b.attempts[attemptID] = a
 	}
 	a.refs++
@@ -69,5 +74,6 @@ func (b *Backend) release(a *attempt) {
 	a.refs--
 	if a.refs == 0 {
 		delete(b.attempts, a.id)
+		a.stop()
 	}
 }

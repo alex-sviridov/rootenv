@@ -14,15 +14,23 @@ import (
 const (
 	storeTimeout  = 5 * time.Second
 	clientTimeout = 2 * time.Second
+
+	typeTerm  = "term"
+	typeCheck = "check"
 )
 
 // attempt is the grading state of one lab attempt. Its lock is held during store
 // and client writes: that keeps updates in order, and a slow write delays only
 // this attempt.
 type attempt struct {
-	id    string
-	store Store
-	refs  int // guarded by Backend.mu
+	id         string
+	store      Store
+	checker    Checker // nil turns "check" tasks off
+	checkRetry time.Duration
+	refs       int // guarded by Backend.mu
+
+	ctx  context.Context // cancelled by stop when the attempt is released
+	stop context.CancelFunc
 
 	mu       sync.Mutex
 	loaded   bool
@@ -51,8 +59,13 @@ func (a *attempt) load() error {
 	a.patterns = make(map[string]*regexp.Regexp)
 	a.passed = make(map[string]bool)
 	a.clients = make(map[*websocket.Conn]struct{})
+	watched := make(map[string]bool)
 	for _, task := range tasks {
-		if task.Type != "term" || task.Template == "" {
+		if task.Type == typeCheck && a.checker != nil {
+			watched[task.Asset] = true
+			continue
+		}
+		if task.Type != typeTerm || task.Template == "" {
 			slog.Error("task cannot be graded", "attempt_id", a.id, "task_id", task.ID, "type", task.Type)
 			continue
 		}
@@ -67,6 +80,9 @@ func (a *attempt) load() error {
 		a.passed[id] = true
 	}
 	a.loaded = true
+	for asset := range watched {
+		go a.watch(asset)
+	}
 	return nil
 }
 
@@ -87,6 +103,11 @@ func (a *attempt) grade(asset, output string) {
 		}
 	}
 
+	a.publish(changed)
+}
+
+// publish saves passed tasks and shows them in the browser.
+func (a *attempt) publish(changed bool) {
 	if changed || a.unsaved {
 		a.save()
 	}

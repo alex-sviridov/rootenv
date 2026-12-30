@@ -11,7 +11,7 @@ Rootenv is a web platform for interactive Linux learning. Users browse labs, sta
 | attempt-controller | Go | Creates a `LabEnvironment` for each attempt and copies its status back to the backend |
 | labenv-operator | Go (controller-runtime) | Creates the pods or virtual machines, Service and NetworkPolicy of each `LabEnvironment` |
 | relay-exec | Go | Browser terminal: checks access and runs a shell in the lab pod, or opens the console of a virtual machine, through the Kubernetes API. Also connects to virtual machines over SSH |
-| relay-grader | Go | Finds completed tasks in the terminal output |
+| relay-grader | Go | Finds completed tasks in the terminal output and the state of servers |
 
 The platform runs in the `rootenv-infra` namespace. `LabEnvironment` objects and lab pods live in `rootenv-labs`. The reasons are in [ADR 0002](adr/0002-two-namespaces-and-shared-relay.md).
 
@@ -25,6 +25,7 @@ graph TD
     relay-exec -->|check session and attempt owner| backend
     relay-grader -->|check session and attempt owner| backend
     relay-exec -->|terminal output| relay-grader
+    relay-grader -->|run checks| relay-exec
     relay-exec -->|exec| pods[Lab pods]
     relay-grader -->|passed exercises| LabEnvironment
     attempt-controller -->|watch attempts, update state| backend
