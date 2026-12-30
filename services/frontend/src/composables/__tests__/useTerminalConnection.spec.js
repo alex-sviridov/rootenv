@@ -2,7 +2,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { withSetup } from './utils'
 
-const { mockToken, fit } = vi.hoisted(() => ({ mockToken: 'test-token', fit: vi.fn() }))
+const { mockToken, fit, proposeDimensions } = vi.hoisted(() => ({
+  mockToken: 'test-token', fit: vi.fn(), proposeDimensions: vi.fn(),
+}))
 
 vi.mock('@/lib/pb', () => ({
   pb: { authStore: { get token() { return mockToken } } },
@@ -10,7 +12,10 @@ vi.mock('@/lib/pb', () => ({
 
 vi.mock('@xterm/xterm', () => {
   class MockTerminal {
-    constructor() {
+    constructor(options) {
+      this.options = { ...options }
+      this.cols = 80
+      this.rows = 24
       this.buffer = []
       this.dataHandler = null
       this.resizeHandler = null
@@ -32,7 +37,7 @@ vi.mock('@xterm/xterm', () => {
 })
 
 vi.mock('@xterm/addon-fit', () => {
-  class MockFitAddon { fit = fit }
+  class MockFitAddon { fit = fit; proposeDimensions = proposeDimensions }
   return { FitAddon: MockFitAddon }
 })
 
@@ -279,6 +284,21 @@ describe('useTerminalConnection', () => {
 
     ws.onclose({ code: 1000, reason: '' })
     expect(result.terminal.buffer.join('\n')).toContain('opened in another window')
+    unmount()
+  })
+
+  it.each([
+    ['fills the width', { cols: 120, rows: 60 }, 18],
+    ['fits the height', { cols: 200, rows: 28 }, 14],
+    ['stays readable in a narrow panel', { cols: 40, rows: 60 }, 10],
+    ['does not become huge', { cols: 400, rows: 200 }, 20],
+    ['is kept while the tab is hidden', { cols: NaN, rows: NaN }, 12],
+  ])('the font of a console %s', async (_, dimensions, fontSize) => {
+    const { result, unmount } = withSetup(() => useTerminalConnection('atm_123', 'server-0', 'console'))
+    await flushPromises()
+    proposeDimensions.mockReturnValue(dimensions)
+    result.fit()
+    expect(result.terminal.options.fontSize).toBe(fontSize)
     unmount()
   })
 })
