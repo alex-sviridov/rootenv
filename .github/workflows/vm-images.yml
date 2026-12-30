@@ -1,0 +1,86 @@
+name: VM images
+
+# Pull request that changes a disk: builds it.
+# Tag v*: publishes the disk under its version in deploy/chart/values.yaml, unless this version
+# already exists. See labs/vm-images/README.md.
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+    branches: [master]
+    paths: ['labs/vm-images/**', '!**.md', '.github/workflows/vm-images.yml']
+
+concurrency:
+  group: vm-images-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  NAME: centos-stream9
+
+jobs:
+  plan:
+    name: Choose the version
+    runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.plan.outputs.image }}
+      build: ${{ steps.plan.outputs.build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: plan
+        run: |
+          image=$(yq '.labs.images[strenv(NAME)]' deploy/chart/values.yaml)
+          build=true
+          if [ "$GITHUB_EVENT_NAME" = push ] && docker manifest inspect "$image" > /dev/null; then
+            build=false
+          fi
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+
+  # Building runs the system inside an emulator, so each architecture needs its own runner.
+  build:
+    name: Build
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    strategy:
+      matrix:
+        include:
+          - {arch: amd64, runner: ubuntu-24.04}
+          - {arch: arm64, runner: ubuntu-24.04-arm}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ${{ needs.plan.outputs.image }}-${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: docker build -t "$IMAGE" "labs/vm-images/$NAME"
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: github.event_name == 'push'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - run: docker push "$IMAGE"
+        if: github.event_name == 'push'
+
+  publish:
+    name: Publish
+    needs: [plan, build]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    env:
+      IMAGE: ${{ needs.plan.outputs.image }}
+    steps:
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - run: docker buildx imagetools create --tag "$IMAGE" "$IMAGE-amd64" "$IMAGE-arm64"
