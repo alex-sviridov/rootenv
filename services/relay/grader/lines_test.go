@@ -38,6 +38,14 @@ func TestLineBuffer_strips_ansi(t *testing.T) {
 	}
 }
 
+func TestLineBuffer_strips_the_prompt_of_a_virtual_machine(t *testing.T) {
+	var b lineBuffer
+	b.Add([]byte("\x1b]0;root@server-0:~\x07\x1b[?2004h[root@server-0 ~]# exportfs -v\n\x1b[?2004l/srv/nfs\n"))
+	if got, want := b.String(), "[root@server-0 ~]# exportfs -v\n/srv/nfs"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
 func TestLineBuffer_bounds_endless_line(t *testing.T) {
 	var b lineBuffer
 	for range 100 {

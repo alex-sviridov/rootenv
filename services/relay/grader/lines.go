@@ -10,9 +10,10 @@ const (
 	maxPartial = 16 * 1024
 )
 
-var ansiEscape = regexp.MustCompile("\x1b\\[[0-9;]*[a-zA-Z]")
+// Colors and cursor movement (CSI), and commands such as the window title (OSC).
+var ansiEscape = regexp.MustCompile("\x1b\\[[0-?]*[ -/]*[@-~]|\x1b\\][^\x07\x1b]*(\x07|\x1b\\\\)")
 
-// stripANSI removes terminal escape sequences (color, cursor movement) so
+// stripANSI removes terminal escape sequences so
 // regex templates match what a human reads, not raw PTY control bytes.
 func stripANSI(s string) string {
 	return ansiEscape.ReplaceAllString(s, "")
