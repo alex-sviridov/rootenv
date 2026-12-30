@@ -88,6 +88,21 @@ func TestToLabEnvironmentIncludesAssetSetup(t *testing.T) {
 	}
 }
 
+func TestToLabEnvironmentAssetType(t *testing.T) {
+	r, _, _ := newReconcilerWithFake()
+	obj := r.toLabEnvironment(Attempt{ID: "a1", Environment: EnvironmentSpec{Assets: []Asset{
+		{Name: "server-0", Type: "vm"},
+		{Name: "server-1"},
+	}}})
+	assets := obj.Object["spec"].(map[string]any)["assets"].([]any)
+	if got := assets[0].(map[string]any)["type"]; got != "vm" {
+		t.Errorf("type = %v, want vm", got)
+	}
+	if got, ok := assets[1].(map[string]any)["type"]; ok {
+		t.Errorf("type = %v, want it left to the CRD's default", got)
+	}
+}
+
 func TestToLabEnvironmentIncludesExercises(t *testing.T) {
 	r, _, _ := newReconcilerWithFake()
 	a := Attempt{

@@ -41,6 +41,7 @@ type EnvironmentSpec struct {
 
 type Asset struct {
 	Name           string   `json:"name"`
+	Type           string   `json:"type"`
 	Image          string   `json:"image"`
 	CPU            string   `json:"cpu"`
 	Memory         string   `json:"memory"`
@@ -79,7 +80,7 @@ func (r *Reconciler) toLabEnvironment(a Attempt) *unstructured.Unstructured {
 		if protocols == nil {
 			protocols = []string{}
 		}
-		assets = append(assets, map[string]any{
+		asset := map[string]any{
 			"name":      assetItem.Name,
 			"image":     assetItem.Image,
 			"cpu":       assetItem.CPU,
@@ -87,7 +88,11 @@ func (r *Reconciler) toLabEnvironment(a Attempt) *unstructured.Unstructured {
 			"disk":      assetItem.Disk,
 			"setup":     assetItem.Setup,
 			"protocols": protocols,
-		})
+		}
+		if assetItem.Type != "" { // the default is up to the CRD, which does not accept ""
+			asset["type"] = assetItem.Type
+		}
+		assets = append(assets, asset)
 	}
 	exercises := make([]any, 0, len(a.Exercises))
 	for _, ex := range a.Exercises {
