@@ -32,7 +32,8 @@ coverage
 /cypress/videos/
 /cypress/screenshots/
 
-# Vitest
+# Tests
+test-results
 __screenshots__/
 
 # Vite
