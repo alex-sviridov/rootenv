@@ -2,6 +2,8 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { fetchLastAttempt, fetchAttempt, createAttempt, fetchActiveAttempt, decommissionAttempt, subscribeToAttempt } from '@/api/attempts'
 
+const RETRY_DELAY_MS = 2000
+
 export const useAttemptsStore = defineStore('attempts', () => {
   const lastAttempt = ref(null)
   const activeAttempt = ref(null)
@@ -11,6 +13,7 @@ export const useAttemptsStore = defineStore('attempts', () => {
   const servers = computed(() => lastAttempt.value?.assets ?? [])
 
   let _unsubscribe = null
+  let _watch = null
 
   async function withLoading(fn) {
     loading.value = true
@@ -33,12 +36,27 @@ export const useAttemptsStore = defineStore('attempts', () => {
 
   async function startWatching(attemptId) {
     await stopWatching()
-    _unsubscribe = await subscribeToAttempt(attemptId, (event) => _applyRecord(event.record))
-    // The attempt may have changed before the subscription was ready.
-    _applyRecord(await fetchAttempt(attemptId))
+    const watch = _watch = Symbol()
+    while (_watch === watch) {
+      try {
+        if (!_unsubscribe) {
+          const unsubscribe = await subscribeToAttempt(attemptId, (event) => _applyRecord(event.record))
+          if (_watch !== watch) return await unsubscribe()
+          _unsubscribe = unsubscribe
+        }
+        // The attempt may have changed before the subscription was ready.
+        return _applyRecord(await fetchAttempt(attemptId))
+      } catch (e) {
+        // Without a retry the page would show the old state until a reload.
+        const isUnreachable = !e?.status || e.status >= 500
+        if (!isUnreachable) throw e
+        await new Promise(resolve => setTimeout(resolve, RETRY_DELAY_MS))
+      }
+    }
   }
 
   async function stopWatching() {
+    _watch = null
     const unsubscribe = _unsubscribe
     _unsubscribe = null
     await unsubscribe?.()
