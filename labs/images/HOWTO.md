@@ -36,5 +36,5 @@ locked, and sshd without PAM refuses even keys for it, so unlock it with
 ## Testing an image
 
 Images are tested together with labs, see [Testing labs](../README.md#testing-labs). Tests of the
-image itself go to `labs/tests/test_<image>.py`. To publish a new image from CI, add its name
-to the matrix in `.github/workflows/lab-images.yml`.
+image itself go to `labs/tests/test_<image>.py`. To publish a new image from CI, add it
+to `docker-bake.hcl`.

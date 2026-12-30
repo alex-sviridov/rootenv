@@ -7,7 +7,6 @@ on:
   pull_request:
     branches: [master]
     paths: [ 'deploy/chart/**', '.github/workflows/chart.yml' ]
-    types: [opened, synchronize, reopened]
 
 permissions:
   contents: read
@@ -17,8 +16,10 @@ jobs:
     name: Lint & Render
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-      - uses: azure/setup-helm@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.2
       - run: helm lint --strict deploy/chart
       - name: Render with a Gateway and an existing Secret
         run: |
