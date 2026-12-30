@@ -1,6 +1,6 @@
 FROM alpine:3.21
 
-ARG PB_VERSION=0.38.2
+ARG PB_VERSION=0.40.6
 ARG TARGETARCH
 
 ADD https://github.com/pocketbase/pocketbase/releases/download/v${PB_VERSION}/pocketbase_${PB_VERSION}_linux_${TARGETARCH}.zip /tmp/pb.zip
