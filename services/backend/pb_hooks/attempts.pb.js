@@ -16,13 +16,12 @@ onRecordUpdateRequest((e) => {
     e.next()
 }, "attempts")
 
-// ─── Before create: validate, set initial states, create attempt_configs ──────
+// ─── Before create: validate, set initial states ─────────────────────────────
 onRecordCreateRequest((e) => {
     const auth = e.auth
     if (!auth) throw new UnauthorizedError("authentication required")
 
     const labId = e.record.getString("lab")
-    let labEnvironment = null
     if (labId) {
         try {
             const labRecords = $app.findRecordsByFilter(
@@ -35,7 +34,6 @@ onRecordCreateRequest((e) => {
             )
             if (labRecords.length > 0) {
                 e.record.set("lab_name", labRecords[0].getString("title"))
-                labEnvironment = labRecords[0].get("environment")
             }
         } catch (_) {}
     }
