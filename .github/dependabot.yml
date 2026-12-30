@@ -7,10 +7,20 @@ updates:
       actions: {patterns: ['*']}
 
   - package-ecosystem: gomod
-    directories: [/services/attempt-controller, /services/labenv-operator, /services/relay]
+    directories: [/services/attempt-controller, /services/relay]
     schedule: {interval: weekly}
     groups:
       go: {patterns: ['*']}
+
+  # controller-runtime supports one Kubernetes version. Raise k8s.io/* together with it, by hand.
+  - package-ecosystem: gomod
+    directory: /services/labenv-operator
+    schedule: {interval: weekly}
+    groups:
+      go: {patterns: ['*']}
+    ignore:
+      - dependency-name: k8s.io/*
+        update-types: [version-update:semver-major, version-update:semver-minor]
 
   - package-ecosystem: npm
     directory: /services/frontend
