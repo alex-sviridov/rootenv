@@ -16,14 +16,27 @@ content:
       systemctl enable --now nfs-server
       ```
 
+      List the RPC services that the server has registered:
+
+      ```bash
+      rpcinfo -p
+      ```
+
       On **server-1** (client), verify the NFS utilities are available:
 
       ```bash
       rpm -q nfs-utils
-      rpcinfo -p server-0
       ```
 
-      **Task:** Ensure `nfs-server` is active on server-0 and confirm server-0's RPC portmapper is reachable from server-1.
+      **Task:** Ensure `nfs-server` is active on server-0 and that `rpcinfo -p` lists `nfs` and `mountd`.
+
+      ```exercise
+      description: The NFS services are registered on server-0
+      type: term
+      asset: server-0
+      template:
+      \d+\s+tcp\s+2049\s+nfs
+      ```
 
   - title: Inspect and Fix Exports
     content: |
@@ -45,6 +58,14 @@ content:
 
       **Task:** Add an export for `/srv/nfs` allowing `server-1` read-write access with `sync`. Create the directory if missing, then run `exportfs -ra` and verify with `exportfs -v`.
 
+      ```exercise
+      description: /srv/nfs is exported to server-1 with read-write access
+      type: term
+      asset: server-0
+      template:
+      /srv/nfs\s+server-1\S*\(\S*\brw\b
+      ```
+
   - title: Check Firewall Rules
     content: |
       NFS requires several ports to be open. This is a frequent source of silent mount failures.
@@ -62,7 +83,15 @@ content:
       firewall-cmd --reload
       ```
 
-      **Task:** Open the required NFS firewall services on server-0 and confirm they appear in `firewall-cmd --list-services`.
+      **Task:** Open the required NFS firewall services on server-0 and confirm they appear in `firewall-cmd --list-services`. Then `rpcinfo -p server-0` must work from server-1.
+
+      ```exercise
+      description: The firewall of server-0 allows NFS
+      type: term
+      asset: server-0
+      template:
+      \bmountd nfs rpc-bind\b
+      ```
 
   - title: Mount and Diagnose from Client
     content: |
@@ -82,7 +111,15 @@ content:
       # "mount.nfs: timeout"  → nfs-server not running
       ```
 
-      **Task:** Mount `server-0:/srv/nfs` on `/mnt/nfs` from server-1. Write a test file and confirm it appears on server-0 under `/srv/nfs`.
+      **Task:** Mount `server-0:/srv/nfs` on `/mnt/nfs` from server-1. Write a test file and confirm it appears on server-0 under `/srv/nfs`. Check the mount with `mount | grep nfs`.
+
+      ```exercise
+      description: The export is mounted on server-1
+      type: term
+      asset: server-1
+      template:
+      server-0:/srv/nfs on /mnt/nfs type nfs4
+      ```
 
   - title: Persistent Mount with /etc/fstab
     content: |
@@ -106,19 +143,23 @@ content:
       **Task:** Add the NFS mount to `/etc/fstab` with `_netdev`, then unmount and remount via `mount -a` to confirm the entry is correct.
 
 environment:
-  duration: 30
+  duration: 60
   assets:
     - name: server-0
-      cpu: 200m
-      image: ubuntu-sshd
-      memory: 128Mi
+      type: vm
+      image: centos-stream9
+      cpu: "1"
+      memory: 1536Mi
       disk: 5Gi
       protocols:
-        - exec
+        - console
+      setup: |
+        systemctl enable --now firewalld
     - name: server-1
-      cpu: 200m
-      image: ubuntu-sshd
-      memory: 128Mi
+      type: vm
+      image: centos-stream9
+      cpu: "1"
+      memory: 1536Mi
       disk: 5Gi
       protocols:
-        - exec
+        - console
