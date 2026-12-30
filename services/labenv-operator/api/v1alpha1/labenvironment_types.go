@@ -100,13 +100,17 @@ type Exercise struct {
 	ID string `json:"id"`
 	// Description is shown to the user; never used by the grader itself.
 	Description string `json:"description"`
-	// Type must currently be "term" — the only type relay-grader supports.
+	// Type is "term" for a pattern in the terminal's output, or "check" for a script that
+	// relay-exec runs in the asset.
 	Type string `json:"type"`
-	// Asset optionally scopes this exercise's check to one asset's terminal.
-	// Empty means the grader does not filter by terminal.
+	// Asset is the server that the exercise is about. Type "check" needs it; for type "term"
+	// empty means every terminal.
 	Asset string `json:"asset,omitempty"`
-	// Template is a regular expression matched against the terminal's output
-	// history (for type "term"); satisfied once it matches anywhere in the scrollback.
+	// Path is a file for type "check": the script runs when it changes. Without it the script
+	// runs every few seconds.
+	Path string `json:"path,omitempty"`
+	// Template is a regular expression for type "term", satisfied once it matches the recent
+	// output, or a shell script for type "check", satisfied once it succeeds.
 	Template string `json:"template"`
 }
 

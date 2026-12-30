@@ -58,6 +58,7 @@ type Exercise struct {
 	Description string `json:"description"`
 	Type        string `json:"type"`
 	Asset       string `json:"asset,omitempty"`
+	Path        string `json:"path,omitempty"`
 	Template    string `json:"template"`
 }
 
@@ -100,13 +101,17 @@ func (r *Reconciler) toLabEnvironment(a Attempt) *unstructured.Unstructured {
 	}
 	exercises := make([]any, 0, len(a.Exercises))
 	for _, ex := range a.Exercises {
-		exercises = append(exercises, map[string]any{
+		exercise := map[string]any{
 			"id":          ex.ID,
 			"description": ex.Description,
 			"type":        ex.Type,
 			"asset":       ex.Asset,
 			"template":    ex.Template,
-		})
+		}
+		if ex.Path != "" {
+			exercise["path"] = ex.Path
+		}
+		exercises = append(exercises, exercise)
 	}
 	return &unstructured.Unstructured{
 		Object: map[string]any{

@@ -6,6 +6,7 @@ Decisions are recorded as ADRs in `docs/adr/`; read them before touching deploym
 - 0002: two namespaces (`rootenv-infra`, `rootenv-labs`) and a shared relay
 - 0003: KubeVirt VMs next to containers, chosen per asset; terminal through the serial console
 - 0004: SSH to VMs from relay-exec directly, not through KubeVirt; the user comes from the lab
+- 0005: `check` exercises run a script in the server through relay-exec; no sidecar, no inotify; virtual machines are still to do
 - PocketBase releases moved from GitHub to https://ganigeorgiev.com/pocketbase/pocketbase/releases. Dependabot does not follow them; the weekly image scan does the reminding.
 
 Learned the hard way:

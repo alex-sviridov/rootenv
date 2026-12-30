@@ -156,8 +156,8 @@ spec:
                   properties:
                     asset:
                       description: |-
-                        Asset optionally scopes this exercise's check to one asset's terminal.
-                        Empty means the grader does not filter by terminal.
+                        Asset is the server that the exercise is about. Type "check" needs it; for type "term"
+                        empty means every terminal.
                       type: string
                     description:
                       description: Description is shown to the user; never used by
@@ -167,14 +167,20 @@ spec:
                       description: ID identifies this exercise, computed as "<task#>.<exercise#>"
                         at lab-sync time.
                       type: string
+                    path:
+                      description: |-
+                        Path is a file for type "check": the script runs when it changes. Without it the script
+                        runs every few seconds.
+                      type: string
                     template:
                       description: |-
-                        Template is a regular expression matched against the terminal's output
-                        history (for type "term"); satisfied once it matches anywhere in the scrollback.
+                        Template is a regular expression for type "term", satisfied once it matches the recent
+                        output, or a shell script for type "check", satisfied once it succeeds.
                       type: string
                     type:
-                      description: Type must currently be "term" — the only type relay-grader
-                        supports.
+                      description: |-
+                        Type is "term" for a pattern in the terminal's output, or "check" for a script that
+                        relay-exec runs in the asset.
                       type: string
                   required:
                   - description

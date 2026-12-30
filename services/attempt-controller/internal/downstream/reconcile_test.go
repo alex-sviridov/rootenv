@@ -117,6 +117,7 @@ func TestToLabEnvironmentIncludesExercises(t *testing.T) {
 		Exercises: []Exercise{
 			{ID: "1.1", Description: "Create a file", Type: "term", Asset: "server-0", Template: "test -f /tmp/x"},
 			{ID: "1.2", Description: "No asset filter", Type: "term", Template: "echo hi"},
+			{ID: "1.3", Description: "A script", Type: "check", Asset: "server-0", Path: "/etc/fstab", Template: "true"},
 		},
 	}
 
@@ -124,8 +125,8 @@ func TestToLabEnvironmentIncludesExercises(t *testing.T) {
 
 	spec := obj.Object["spec"].(map[string]any)
 	exercises := spec["exercises"].([]any)
-	if len(exercises) != 2 {
-		t.Fatalf("len(exercises) = %d, want 2", len(exercises))
+	if len(exercises) != 3 {
+		t.Fatalf("len(exercises) = %d, want 3", len(exercises))
 	}
 	first := exercises[0].(map[string]any)
 	if first["id"] != "1.1" || first["description"] != "Create a file" || first["type"] != "term" ||
@@ -135,6 +136,9 @@ func TestToLabEnvironmentIncludesExercises(t *testing.T) {
 	second := exercises[1].(map[string]any)
 	if second["asset"] != "" {
 		t.Errorf("exercises[1].asset = %q, want empty", second["asset"])
+	}
+	if third := exercises[2].(map[string]any); third["path"] != "/etc/fstab" {
+		t.Errorf("exercises[2].path = %q", third["path"])
 	}
 }
 
