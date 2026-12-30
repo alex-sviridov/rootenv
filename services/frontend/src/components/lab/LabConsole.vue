@@ -1,8 +1,8 @@
 <script setup>
 import { ref } from 'vue'
-import ExecTerminalPanel from '@/components/lab/ExecTerminalPanel.vue'
+import TerminalPanel from '@/components/lab/TerminalPanel.vue'
 
-const tabComponents = { exec: ExecTerminalPanel }
+const terminalProtocols = ['exec', 'console']
 
 defineProps({
   tabs: { type: Array, required: true },
@@ -75,12 +75,12 @@ function onDragEnd() {
     <div class="flex-1 overflow-hidden relative">
       <template v-if="tabs.length">
         <template v-for="tab in tabs" :key="tab.id">
-          <component
-            :is="tabComponents[tab.type]"
-            v-if="tabComponents[tab.type]"
+          <TerminalPanel
+            v-if="terminalProtocols.includes(tab.type)"
             v-show="tab.id === activeTabId"
             :asset-name="tab.serverId"
             :attempt-id="attemptId"
+            :protocol="tab.type"
           />
         </template>
       </template>

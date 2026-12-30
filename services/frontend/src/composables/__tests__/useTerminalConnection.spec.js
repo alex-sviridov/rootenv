@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { withSetup } from './utils'
 
-const { mockToken } = vi.hoisted(() => ({ mockToken: 'test-token' }))
+const { mockToken, fit } = vi.hoisted(() => ({ mockToken: 'test-token', fit: vi.fn() }))
 
 vi.mock('@/lib/pb', () => ({
   pb: { authStore: { get token() { return mockToken } } },
@@ -32,7 +32,7 @@ vi.mock('@xterm/xterm', () => {
 })
 
 vi.mock('@xterm/addon-fit', () => {
-  class MockFitAddon { fit() {} }
+  class MockFitAddon { fit = fit }
   return { FitAddon: MockFitAddon }
 })
 
@@ -41,7 +41,7 @@ vi.mock('@xterm/addon-web-links', () => {
   return { WebLinksAddon: MockWebLinksAddon }
 })
 
-import { useExecRelayConnection } from '../useExecRelayConnection'
+import { useTerminalConnection } from '../useTerminalConnection'
 
 class MockWebSocket {
   constructor(url) {
@@ -60,6 +60,7 @@ MockWebSocket.CLOSING = 2
 MockWebSocket.CLOSED = 3
 
 beforeEach(() => {
+  fit.mockClear()
   MockWebSocket.lastInstance = null
   vi.stubGlobal('WebSocket', MockWebSocket)
   vi.stubGlobal('location', { protocol: 'http:', host: 'localhost:8080' })
@@ -69,9 +70,9 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('useExecRelayConnection', () => {
+describe('useTerminalConnection', () => {
   it('opens WebSocket at /relay/exec/<attemptId>/<assetName>/ (ws for http)', async () => {
-    const { unmount } = withSetup(() => useExecRelayConnection('atm_123', 'workstation'))
+    const { unmount } = withSetup(() => useTerminalConnection('atm_123', 'workstation', 'exec'))
     await flushPromises()
 
     expect(MockWebSocket.lastInstance.url).toBe('ws://localhost:8080/relay/exec/atm_123/workstation/')
@@ -87,7 +88,7 @@ describe('useExecRelayConnection', () => {
     })
 
     try {
-      const { unmount } = withSetup(() => useExecRelayConnection('atm_123', 'workstation'))
+      const { unmount } = withSetup(() => useTerminalConnection('atm_123', 'workstation', 'exec'))
       await flushPromises()
 
       expect(setCookieValue).toContain('pb_auth=test-token')
@@ -111,7 +112,7 @@ describe('useExecRelayConnection', () => {
     })
 
     try {
-      const { unmount } = withSetup(() => useExecRelayConnection('atm_123', 'workstation'))
+      const { unmount } = withSetup(() => useTerminalConnection('atm_123', 'workstation', 'exec'))
       await flushPromises()
 
       expect(setCookieValue).toContain('pb_auth=test-token')
@@ -127,7 +128,7 @@ describe('useExecRelayConnection', () => {
   it('opens WebSocket at wss when protocol is https', async () => {
     vi.stubGlobal('location', { protocol: 'https:', host: 'example.com' })
 
-    const { unmount } = withSetup(() => useExecRelayConnection('atm_123', 'workstation'))
+    const { unmount } = withSetup(() => useTerminalConnection('atm_123', 'workstation', 'exec'))
     await flushPromises()
 
     expect(MockWebSocket.lastInstance.url).toContain('wss://')
@@ -135,7 +136,7 @@ describe('useExecRelayConnection', () => {
   })
 
   it('sets binaryType to arraybuffer', async () => {
-    const { unmount } = withSetup(() => useExecRelayConnection('atm_123', 'workstation'))
+    const { unmount } = withSetup(() => useTerminalConnection('atm_123', 'workstation', 'exec'))
     await flushPromises()
 
     expect(MockWebSocket.lastInstance.binaryType).toBe('arraybuffer')
@@ -143,7 +144,7 @@ describe('useExecRelayConnection', () => {
   })
 
   it('sends nothing on open, so the token never reaches the shell', async () => {
-    const { unmount } = withSetup(() => useExecRelayConnection('atm_123', 'workstation'))
+    const { unmount } = withSetup(() => useTerminalConnection('atm_123', 'workstation', 'exec'))
     await flushPromises()
 
     MockWebSocket.lastInstance.onopen()
@@ -153,7 +154,7 @@ describe('useExecRelayConnection', () => {
   })
 
   it('registers onData handler to forward terminal input to ws', async () => {
-    const { result, unmount } = withSetup(() => useExecRelayConnection('atm_123', 'workstation'))
+    const { result, unmount } = withSetup(() => useTerminalConnection('atm_123', 'workstation', 'exec'))
     await flushPromises()
 
     MockWebSocket.lastInstance.onopen()
@@ -163,7 +164,7 @@ describe('useExecRelayConnection', () => {
   })
 
   it('forwards terminal input through ws when onData fires', async () => {
-    const { result, unmount } = withSetup(() => useExecRelayConnection('atm_123', 'workstation'))
+    const { result, unmount } = withSetup(() => useTerminalConnection('atm_123', 'workstation', 'exec'))
     await flushPromises()
 
     MockWebSocket.lastInstance.readyState = MockWebSocket.OPEN
@@ -175,7 +176,7 @@ describe('useExecRelayConnection', () => {
   })
 
   it('writes binary data from ws messages to terminal', async () => {
-    const { result, unmount } = withSetup(() => useExecRelayConnection('atm_123', 'workstation'))
+    const { result, unmount } = withSetup(() => useTerminalConnection('atm_123', 'workstation', 'exec'))
     await flushPromises()
 
     MockWebSocket.lastInstance.onmessage({ data: new ArrayBuffer(4) })
@@ -185,7 +186,7 @@ describe('useExecRelayConnection', () => {
   })
 
   it('writes disconnect message on close with code and reason', async () => {
-    const { result, unmount } = withSetup(() => useExecRelayConnection('atm_123', 'workstation'))
+    const { result, unmount } = withSetup(() => useTerminalConnection('atm_123', 'workstation', 'exec'))
     await flushPromises()
 
     MockWebSocket.lastInstance.onclose({ code: 1008, reason: 'unauthorized' })
@@ -197,7 +198,7 @@ describe('useExecRelayConnection', () => {
   })
 
   it('writes disconnect message with code only when reason is empty', async () => {
-    const { result, unmount } = withSetup(() => useExecRelayConnection('atm_123', 'workstation'))
+    const { result, unmount } = withSetup(() => useTerminalConnection('atm_123', 'workstation', 'exec'))
     await flushPromises()
 
     MockWebSocket.lastInstance.onclose({ code: 1000, reason: '' })
@@ -209,7 +210,7 @@ describe('useExecRelayConnection', () => {
   })
 
   it('writes connection error on ws error', async () => {
-    const { result, unmount } = withSetup(() => useExecRelayConnection('atm_123', 'workstation'))
+    const { result, unmount } = withSetup(() => useTerminalConnection('atm_123', 'workstation', 'exec'))
     await flushPromises()
 
     MockWebSocket.lastInstance.onerror()
@@ -219,7 +220,7 @@ describe('useExecRelayConnection', () => {
   })
 
   it('closes ws with code 1000 on unmount when open', async () => {
-    const { unmount } = withSetup(() => useExecRelayConnection('atm_123', 'workstation'))
+    const { unmount } = withSetup(() => useTerminalConnection('atm_123', 'workstation', 'exec'))
     await flushPromises()
 
     MockWebSocket.lastInstance.readyState = MockWebSocket.OPEN
@@ -229,7 +230,7 @@ describe('useExecRelayConnection', () => {
   })
 
   it('does not close ws when already closing on unmount', async () => {
-    const { unmount } = withSetup(() => useExecRelayConnection('atm_123', 'workstation'))
+    const { unmount } = withSetup(() => useTerminalConnection('atm_123', 'workstation', 'exec'))
     await flushPromises()
 
     MockWebSocket.lastInstance.readyState = MockWebSocket.CLOSING
@@ -239,7 +240,7 @@ describe('useExecRelayConnection', () => {
   })
 
   it('sends a 5-byte resize frame (0x01 + cols LE + rows LE) when terminal resizes', async () => {
-    const { result, unmount } = withSetup(() => useExecRelayConnection('atm_123', 'workstation'))
+    const { result, unmount } = withSetup(() => useTerminalConnection('atm_123', 'workstation', 'exec'))
     await flushPromises()
 
     MockWebSocket.lastInstance.readyState = MockWebSocket.OPEN
@@ -257,12 +258,27 @@ describe('useExecRelayConnection', () => {
   })
 
   it('disposes terminal on unmount', async () => {
-    const { result, unmount } = withSetup(() => useExecRelayConnection('atm_123', 'workstation'))
+    const { result, unmount } = withSetup(() => useTerminalConnection('atm_123', 'workstation', 'exec'))
     await flushPromises()
 
     const spy = vi.spyOn(result.terminal, 'dispose')
     unmount()
 
     expect(spy).toHaveBeenCalled()
+  })
+
+  it('connects to the console of a virtual machine without resizing it', async () => {
+    const { result, unmount } = withSetup(() => useTerminalConnection('atm_123', 'server-0', 'console'))
+    await flushPromises()
+    const ws = MockWebSocket.lastInstance
+    expect(ws.url).toBe('ws://localhost:8080/relay/console/atm_123/server-0/')
+
+    ws.onopen()
+    result.fit()
+    expect(fit).not.toHaveBeenCalled()
+
+    ws.onclose({ code: 1000, reason: '' })
+    expect(result.terminal.buffer.join('\n')).toContain('opened in another window')
+    unmount()
   })
 })

@@ -7,7 +7,11 @@ import { openRelay } from '@/lib/relay'
 
 const SCROLLBACK_LINES = 10000
 
-export function useExecRelayConnection(attemptId, assetName) {
+// `protocol` is "exec", a shell in a container, or "console", the serial console of a
+// virtual machine. A serial console cannot be told the window size, so the terminal keeps
+// xterm's default of 80x24, which is also what programs in the machine assume.
+export function useTerminalConnection(attemptId, assetName, protocol) {
+  const isConsole = protocol === 'console'
   const terminal = new Terminal({
     scrollback: SCROLLBACK_LINES,
     cursorBlink: true,
@@ -28,10 +32,12 @@ export function useExecRelayConnection(attemptId, assetName) {
   let ws = null
   let isUnmounting = false
 
-  const windowResizeHandler = () => fitAddon.fit()
+  const fit = () => {
+    if (!isConsole) fitAddon.fit()
+  }
 
   function connect() {
-    ws = openRelay(`exec/${attemptId}/${assetName}`)
+    ws = openRelay(`${protocol}/${attemptId}/${assetName}`)
     ws.binaryType = 'arraybuffer'
 
     ws.onopen = () => {
@@ -52,8 +58,8 @@ export function useExecRelayConnection(attemptId, assetName) {
         }
       })
 
-      fitAddon.fit()
-      window.addEventListener('resize', windowResizeHandler)
+      fit()
+      window.addEventListener('resize', fit)
     }
 
     ws.onmessage = (e) => {
@@ -62,6 +68,10 @@ export function useExecRelayConnection(attemptId, assetName) {
 
     ws.onclose = (e) => {
       if (isUnmounting) return
+      if (isConsole && e.code === 1000) {
+        terminal.writeln('\r\nThe console was closed: the server stopped, or its console was opened in another window.')
+        return
+      }
       const reason = e.reason ? `: ${e.reason}` : ''
       terminal.writeln(`\r\nDisconnected (code ${e.code}${reason})`)
     }
@@ -83,9 +93,9 @@ export function useExecRelayConnection(attemptId, assetName) {
         ws.close(1000, 'tab closed')
       }
     }
-    window.removeEventListener('resize', windowResizeHandler)
+    window.removeEventListener('resize', fit)
     terminal.dispose()
   })
 
-  return { terminal, fitAddon }
+  return { terminal, fit }
 }

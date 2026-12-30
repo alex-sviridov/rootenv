@@ -33,6 +33,15 @@ describe('openTab', () => {
     expect(tabs.value[0].id).not.toBe(tabs.value[1].id)
   })
 
+  it('opens only one console per server', () => {
+    const { tabs, activeTabId, openTab } = useTerminalTabs()
+    openTab(server('s1'), 'console')
+    openTab(server('s2'), 'console')
+    openTab(server('s1'), 'console')
+    expect(tabs.value).toHaveLength(2)
+    expect(activeTabId.value).toBe(tabs.value[0].id)
+  })
+
   it('sets active to the most recently opened tab', () => {
     const { activeTabId, tabs, openTab } = useTerminalTabs()
     openTab(server('s1'), 'exec')
