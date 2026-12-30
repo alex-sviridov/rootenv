@@ -93,6 +93,7 @@ func (a *attempt) grade(asset, output string) {
 	if changed {
 		for conn := range a.clients {
 			if err := a.sendGrades(conn); err != nil {
+				slog.Warn("failed to send grades to the browser", "attempt_id", a.id, "err", err)
 				delete(a.clients, conn)
 				_ = conn.CloseNow()
 			}
