@@ -1,0 +1,43 @@
+# KubeVirt in the local cluster, see `make dev VM=1`. The machines are emulated: a cluster in
+# Docker has no /dev/kvm.
+apiVersion: kubevirt.io/v1
+kind: KubeVirt
+metadata:
+  name: kubevirt
+  namespace: kubevirt
+spec:
+  infra:
+    replicas: 1
+  configuration:
+    developerConfiguration:
+      useEmulation: true
+      featureGates: [Sidecar]
+---
+# On arm64 KubeVirt always asks for the CPU of the host, which an emulator cannot give. This
+# policy runs the script from kubevirt-cpu.yaml, which asks for the best emulated CPU instead.
+apiVersion: admissionregistration.k8s.io/v1beta1
+kind: MutatingAdmissionPolicy
+metadata:
+  name: emulated-cpu
+spec:
+  reinvocationPolicy: Never
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [kubevirt.io]
+        apiVersions: [v1]
+        resources: [virtualmachineinstances]
+        operations: [CREATE]
+  mutations:
+    - patchType: ApplyConfiguration
+      applyConfiguration:
+        expression: >-
+          Object{metadata: Object.metadata{annotations: {"hooks.kubevirt.io/hookSidecars":
+          '[{"args": ["--version", "v1alpha2"], "image": "quay.io/kubevirt/sidecar-shim:v1.10.0",
+          "configMap": {"name": "emulated-cpu", "key": "define-domain.sh", "hookPath": "/usr/bin/onDefineDomain"}}]'}}}
+---
+apiVersion: admissionregistration.k8s.io/v1beta1
+kind: MutatingAdmissionPolicyBinding
+metadata:
+  name: emulated-cpu
+spec:
+  policyName: emulated-cpu
