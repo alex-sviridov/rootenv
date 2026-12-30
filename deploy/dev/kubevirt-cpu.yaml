@@ -1,0 +1,11 @@
+# Used by the policy in kubevirt.yaml.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: emulated-cpu
+  namespace: rootenv-labs
+data:
+  define-domain.sh: |
+    #!/bin/sh
+    while [ $# -gt 0 ]; do [ "$1" = --domain ] && domain=$2; shift; done
+    printf '%s' "$domain" | sed 's/host-passthrough/maximum/'

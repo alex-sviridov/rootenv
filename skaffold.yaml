@@ -63,5 +63,23 @@ deploy:
           images.relay-grader: "{{.IMAGE_FULLY_QUALIFIED_relay_grader}}"
           images.labs-sync: "{{.IMAGE_FULLY_QUALIFIED_labs_sync}}"
           labs.images.ubuntu-sshd: "{{.IMAGE_FULLY_QUALIFIED_ubuntu_sshd}}"
+profiles:
+  # make dev VM=1
+  - name: vm
+    patches:
+      - op: add
+        path: /build/artifacts/-
+        value:
+          image: centos-stream9
+          context: labs/vm-images/centos-stream9
+      - op: add
+        path: /manifests/rawYaml/-
+        value: deploy/dev/kubevirt-cpu.yaml
+      - op: add
+        path: /deploy/helm/releases/0/setValues/labs.virtualMachines
+        value: true
+      - op: add
+        path: /deploy/helm/releases/0/setValueTemplates/labs.images.centos-stream9
+        value: "{{.IMAGE_FULLY_QUALIFIED_centos_stream9}}"
 portForward:
   - {resourceType: service, resourceName: frontend-dev, namespace: rootenv-infra, port: 8443, localPort: 8443}
