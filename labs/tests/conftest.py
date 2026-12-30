@@ -103,6 +103,8 @@ def lab(request):
     """The lab named in the module's LAB variable, e.g. "ex200/rhcsa1"."""
     path = getattr(request, "param", None) or request.module.LAB
     lab = Lab(LABS / "definitions" / f"{path}.yaml", "labtest-" + path.replace("/", "-"))
+    if any(asset.get("type") == "vm" for asset in lab.assets):
+        pytest.skip("virtual machines cannot run in Docker")
     try:
         lab.start()
         yield lab
