@@ -1,0 +1,41 @@
+# Replaces the chart's frontend and the Gateway in `make dev`: Vite serves the sources over
+# HTTPS and passes requests to the other services.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend-dev
+  namespace: rootenv-infra
+spec:
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: frontend-dev
+  template:
+    metadata:
+      labels:
+        app: frontend-dev
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: vite
+          image: frontend-dev
+          ports:
+            - name: https
+              containerPort: 8443
+          readinessProbe:
+            tcpSocket:
+              port: https
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend-dev
+  namespace: rootenv-infra
+spec:
+  selector:
+    app: frontend-dev
+  ports:
+    - name: https
+      port: 8443
+      targetPort: https

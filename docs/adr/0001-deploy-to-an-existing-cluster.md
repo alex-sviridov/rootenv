@@ -13,7 +13,7 @@ The repository created its own clusters: Terraform for a Hetzner VM with k3s, k3
 - One Helm chart replaces the Kustomize base and overlays. Environments differ only in their values files.
 - External traffic goes through Gateway API, with static HTTPRoutes attached to a Gateway that already exists. Traefik is no longer used.
 - Creating users and loading labs become Jobs in the chart.
-- Local development uses a disposable k3d cluster, created by one command without extra components. Skaffold deploys the same chart, and the Vite dev server with port-forwarding does the job of the Gateway. kind was rejected: it cannot run pods with user namespaces.
+- Local development uses a disposable k3d cluster, created by one command without extra components. Skaffold deploys the same chart. Development never touches a real cluster: it gets only released images. A Vite pod does the job of the Gateway: it serves the frontend over HTTPS with a self-signed certificate and passes requests to the services. kind was rejected: it cannot run pods with user namespaces.
 
 ## Consequences
 
