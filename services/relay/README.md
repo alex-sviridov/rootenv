@@ -2,7 +2,7 @@
 
 Connects the browser to lab environments over WebSocket. Two services share one codebase and serve all lab attempts:
 
-- **relay-exec** opens a shell in a lab pod through the Kubernetes API. It keeps no state, so it can run in several replicas.
+- **relay-exec** opens a shell in a lab pod, or the console of a virtual machine, through the Kubernetes API. It keeps no state, so it can run in several replicas.
 - **relay-grader** checks exercises against live terminal output. It keeps state in memory, so it must run as **one replica**.
 
 See [ADR 0002](../../docs/adr/0002-two-namespaces-and-shared-relay.md) for the reasons behind this design.
@@ -16,7 +16,7 @@ Every connection is checked before the WebSocket upgrade:
 3. The attempt must belong to that user.
 4. The `Origin` must match the request's host or `RELAY_ALLOWED_ORIGINS`.
 
-There is no way to turn these checks off. One user can have up to 16 connections per replica.
+There is no way to turn these checks off. One user can have up to 16 connections per route and replica.
 
 | Status | Meaning |
 |---|---|
@@ -35,6 +35,10 @@ Runs `/bin/sh` in the pod `a-<attempt>-<asset>`. The client sends terminal input
 | First byte | Length | Meaning |
 |---|---|---|
 | `\x01` | 5 bytes | resize: columns, then rows, both uint16 little-endian |
+
+**URL:** `/relay/console/<attempt>/<asset>/`
+
+Connects to the serial console of the KubeVirt virtual machine `a-<attempt>-<asset>`. The protocol is the same, but resize has no effect. A machine has one console: a new connection closes the previous one with code 1000. After connecting, the relay sends `Ctrl+L`, because a console does not repeat old output.
 
 Output is also copied to relay-grader when `RELAY_GRADER_ADDR` is set. Copying never slows a terminal down: if relay-grader is slow or down, the copy is dropped.
 
@@ -66,14 +70,14 @@ relay-exec sends output to a second port, one TCP connection per terminal: a JSO
 
 In the labs namespace only:
 
-- relay-exec: `create` on `pods/exec`
+- relay-exec: `create` on `pods/exec`, and `get` on `virtualmachineinstances/console` if virtual machines are enabled
 - relay-grader: `get` on `labenvironments`, `patch` on `labenvironments/status`
 
 ## Structure
 
 ```
 cmd/            entry points of both services
-exec/           kubectl exec backend and the copy of output to relay-grader
+exec/           shell in a pod, console of a virtual machine, and the copy of output to relay-grader
 grader/         task loading, matching and saving
 pkg/pbclient/   access check against PocketBase
 pkg/relaybase/  connection handling, configuration, graceful shutdown

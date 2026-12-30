@@ -23,3 +23,10 @@ _Record decisions here as they are made — include what was decided, why, and w
 - **Transport cached at startup:** `KubeExecer` calls `spdy.RoundTripperFor(cfg)` once in `NewKubeExecer` and stores `host`, `transport`, `upgrader`. Each `Exec` call reuses them via `remotecommand.NewSPDYExecutorForTransports` — avoids re-parsing TLS config per session.
 - **Build flags:** both Dockerfiles use `-ldflags="-s -w"` (strip debug info + DWARF). Result: 37 MB → 14 MB (62% reduction). Both Dockerfiles now use `golang:1.26-alpine` (was `1.24` in `exec/Dockerfile`).
 - **`LOG_LEVEL` env:** relay-exec now reads `LOG_LEVEL=debug` (matching relay-ssh). Wired into `slog.HandlerOptions.Level`.
+
+## Console of virtual machines (2026-12-30, ADR 0003)
+
+- `Console` implements the same `Execer` as `KubeExecer`, so `Backend.Serve` and the copy to the grader are shared. No KubeVirt client library: one WebSocket to the API server.
+- The client must be limited to HTTP/1.1, otherwise it negotiates HTTP/2 and the upgrade fails.
+- KubeVirt drops the TCP connection without a WebSocket close when another viewer connects or the machine stops. That is a normal end (code 1000), not an error.
+- The guest shell prints `ESC[?2004h` and window titles; the grader strips them.

@@ -10,25 +10,27 @@ import (
 	"k8s.io/client-go/tools/remotecommand"
 )
 
-// Execer abstracts kubectl exec so it can be faked in tests.
+// Execer connects a terminal to a lab server until either side closes it: KubeExecer to a
+// shell in a pod, Console to the serial console of a virtual machine.
 type Execer interface {
 	Exec(ctx context.Context, namespace, podName string, stdin io.Reader, stdout, stderr io.Writer, resize <-chan remotecommand.TerminalSize) error
 }
 
-// Backend implements relaybase.Backend using kubectl exec.
+// Backend implements relaybase.Backend: it connects the browser to an Execer.
 type Backend struct {
 	Namespace  string
 	Execer     Execer
 	GraderAddr string // empty disables forwarding output to relay-grader
 }
 
-// podName must match the names labenv-operator gives to lab pods. The attempt ID
+// podName must match the names labenv-operator gives to lab pods and virtual
+// machines. The attempt ID
 // comes from an authorized session, which is what keeps users in their own lab.
 func podName(s relaybase.Session) string {
 	return "a-" + s.AttemptID + "-" + s.Asset
 }
 
-// Serve proxies WebSocket ↔ kubectl exec stream for the session's asset.
+// Serve proxies WebSocket ↔ Execer for the session's asset.
 func (b *Backend) Serve(ctx context.Context, conn *websocket.Conn, s relaybase.Session) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()

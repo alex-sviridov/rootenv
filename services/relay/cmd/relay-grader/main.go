@@ -42,5 +42,7 @@ func run() error {
 
 	ctx, stop := relaybase.ShutdownContext()
 	defer stop()
-	return relaybase.Run(ctx, cfg, "/relay/grade/{attempt}/{$}", relaybase.NewHandler(cfg, backend))
+	return relaybase.Run(ctx, cfg, map[string]*relaybase.Handler{
+		"/relay/grade/{attempt}/{$}": relaybase.NewHandler(cfg, backend),
+	})
 }

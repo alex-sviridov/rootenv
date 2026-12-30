@@ -57,7 +57,7 @@ func startRelay(t *testing.T, drain time.Duration) (string, context.CancelFunc, 
 	stopped := make(chan struct{})
 	go func() {
 		defer close(stopped)
-		if err := Run(ctx, Config{Port: port, DrainTimeout: drain}, "/relay/exec/{attempt}/{asset}/{$}", h); err != nil {
+		if err := Run(ctx, Config{Port: port, DrainTimeout: drain}, map[string]*Handler{"/relay/exec/{attempt}/{asset}/{$}": h}); err != nil {
 			t.Errorf("Run: %v", err)
 		}
 	}()
