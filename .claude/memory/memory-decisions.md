@@ -5,6 +5,7 @@ Decisions are recorded as ADRs in `docs/adr/`; read them before touching deploym
 - Development happens only in the local k3d cluster (`make dev`). A real cluster gets released images through Helm; no development deploys and no development registry there
 - 0002: two namespaces (`rootenv-infra`, `rootenv-labs`) and a shared relay
 - 0003: KubeVirt VMs next to containers, chosen per asset; terminal through the serial console
+- 0004: SSH to VMs from relay-exec directly, not through KubeVirt; the user comes from the lab
 - PocketBase releases moved from GitHub to https://ganigeorgiev.com/pocketbase/pocketbase/releases. Dependabot does not follow them; the weekly image scan does the reminding.
 
 Learned the hard way:
