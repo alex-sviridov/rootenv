@@ -57,11 +57,11 @@ Rules:
 - `createRule`: `@request.auth.id = user.id`
 - `listRule/viewRule`: `@request.auth.id = user.id || @request.auth.svc_role = 'attempt-controller'`
 - `updateRule`: `@request.auth.id = user.id || @request.auth.svc_role = 'attempt-controller'`
-  - Users can only patch `desired_state`. `attempt-controller` may patch every field (before-update hook enforces this).
+  - Users can only patch `desired_state`, and only to `decommissioned`. `attempt-controller` may patch every field (before-update hook enforces this).
 
 ## Hooks
 `pb_hooks/attempts.pb.js`:
-- **before-update**: regular users may write only `desired_state`; superusers and `attempt-controller` svc_role bypass
+- **before-update**: regular users may write only `desired_state`, and only `decommissioned`; superusers and `attempt-controller` svc_role bypass
 - **before-create**: validates one-active-attempt constraint; copies `labs.title` → `lab_name`; sets `current_state=new`, `desired_state=provisioned`
 
 No after-create hook. No `attempt_configs`. The attempt-controller reads `labs.environment` directly via `?expand=lab` on the attempts API.

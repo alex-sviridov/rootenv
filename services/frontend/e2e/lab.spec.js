@@ -65,6 +65,19 @@ test('a lab from start to finish', async ({ page }) => {
 
   await decommission(page).click()
   await expect(provision(page)).toBeVisible({ timeout: 30_000 })
+
+  await test.step('a finished attempt cannot be started again', async () => {
+    const headers = {
+      Authorization: await page.evaluate(() => JSON.parse(localStorage.getItem('pocketbase_auth')).token),
+    }
+    const attempts = '/api/collections/attempts/records'
+    const { items } = await (await page.request.get(attempts, { headers })).json()
+    expect(items).toHaveLength(1)
+    const response = await page.request.patch(`${attempts}/${items[0].id}`, {
+      headers, data: { desired_state: 'provisioned' },
+    })
+    expect(response.status()).toBe(403)
+  })
 })
 
 test('signing out leaves nothing behind', async ({ page, context }) => {
