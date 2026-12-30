@@ -182,7 +182,3 @@ type LabEnvironmentList struct {
 	metav1.ListMeta `json:"metadata,omitzero"`
 	Items           []LabEnvironment `json:"items"`
 }
-
-func init() {
-	SchemeBuilder.Register(&LabEnvironment{}, &LabEnvironmentList{})
-}
