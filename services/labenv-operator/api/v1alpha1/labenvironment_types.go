@@ -47,29 +47,43 @@ type LabEnvironmentSpec struct {
 	Exercises []Exercise `json:"exercises,omitempty"`
 }
 
-// Asset defines a single asset to be provisioned as part of the lab environment, such as a VM or container.
+// Asset types.
+const (
+	AssetContainer = "container"
+	AssetVM        = "vm"
+)
+
+// Asset is a single server of the lab environment: a container or a virtual machine.
+// +kubebuilder:validation:XValidation:rule="!has(self.protocols) || self.protocols.all(p, (p == 'console') == (self.type == 'vm'))",message="a vm has only the console protocol, and a container does not have it"
 type Asset struct {
 	// Name is a unique identifier for this asset within the lab environment. It is also the
 	// hostname under which the other assets of the environment reach it.
 	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`
 	Name string `json:"name"`
+	// Type is what the asset runs as.
+	// +kubebuilder:validation:Enum=container;vm
+	// +kubebuilder:default=container
+	Type string `json:"type,omitempty"`
 	// Image specifies the lab image name. labenv-operator resolves it against the lab-images
 	// ConfigMap; if no match is found, the name is used as-is (e.g. a public image like "ubuntu").
+	// The image of a vm holds its disk (a KubeVirt containerDisk).
 	Image string `json:"image"`
-	// CPU limit for this asset, e.g. "500m" for 0.5 CPU cores.
+	// CPU limit for this asset, e.g. "500m" for 0.5 CPU cores. A vm sees it rounded up to whole cores.
 	// +kubebuilder:default="100m"
 	CPU string `json:"cpu,omitempty"`
-	// Memory limit for this asset, e.g. "256Mi" for 256 MiB of memory.
+	// Memory limit for this asset, e.g. "256Mi" for 256 MiB of memory. For a vm it is the memory of the guest.
 	// +kubebuilder:default="128Mi"
 	Memory string `json:"memory,omitempty"`
 	// Disk is the ephemeral-storage limit for this asset (protects the host from disk exhaustion), e.g. "2Gi".
 	// +kubebuilder:default="1Gi"
 	Disk string `json:"disk,omitempty"`
-	// Protocols is a list of protocols that should be enabled for this asset, e.g. ["ssh", "http"].
-	// +kubebuilder:validation:items:Enum=exec;http
+	// Protocols is a list of protocols that should be enabled for this asset, e.g. ["exec", "http"].
+	// +kubebuilder:validation:MaxItems=5
+	// +kubebuilder:validation:items:Enum=exec;http;console
 	Protocols []string `json:"protocols,omitempty"`
-	// Setup is an optional shell script that runs as the image's user right after the container
-	// starts. The asset is not ready until it succeeds; any failed command stops the asset.
+	// Setup is an optional shell script that runs right after the asset starts: as the image's
+	// user in a container, as root in a vm. The terminal cannot be used until it succeeds; any
+	// failed command stops the asset.
 	Setup string `json:"setup,omitempty"`
 }
 

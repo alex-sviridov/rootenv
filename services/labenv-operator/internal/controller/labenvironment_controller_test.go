@@ -32,6 +32,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/scheme"
+	kubevirtv1 "kubevirt.io/api/core/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -75,11 +76,12 @@ func startOperator() client.Client {
 	})
 	Expect(err).NotTo(HaveOccurred())
 	Expect((&LabEnvironmentReconciler{
-		Client:        mgr.GetClient(),
-		Scheme:        mgr.GetScheme(),
-		ClusterDomain: "cluster.test",
-		MaxLabCPU:     resource.MustParse("2"),
-		MaxLabMemory:  resource.MustParse("4Gi"),
+		Client:          mgr.GetClient(),
+		Scheme:          mgr.GetScheme(),
+		ClusterDomain:   "cluster.test",
+		MaxLabCPU:       resource.MustParse("2"),
+		MaxLabMemory:    resource.MustParse("4Gi"),
+		VirtualMachines: true,
 	}).SetupWithManager(mgr)).To(Succeed())
 	go func() {
 		defer GinkgoRecover()
@@ -100,6 +102,13 @@ func newEnv(name string, assets ...labv1alpha1.Asset) *labv1alpha1.LabEnvironmen
 
 func asset(name string) labv1alpha1.Asset {
 	return labv1alpha1.Asset{Name: name, Image: "ubuntu"}
+}
+
+func vmAsset(name string) labv1alpha1.Asset {
+	return labv1alpha1.Asset{
+		Name: name, Type: labv1alpha1.AssetVM, Image: "centos", CPU: "1500m", Memory: "1Gi", Disk: "5Gi",
+		Protocols: []string{"console"},
+	}
 }
 
 func key(name string) client.ObjectKey {
@@ -301,6 +310,88 @@ var _ = Describe("LabEnvironment operator", Ordered, func() {
 		Entry("path in asset", newEnv("names1", asset("x/../y"))),
 		Entry("uppercase asset", newEnv("names2", asset("Main"))),
 		Entry("duplicate assets", newEnv("names3", asset("main"), asset("main"))),
+	)
+
+	getVM := func(name string) *kubevirtv1.VirtualMachineInstance {
+		GinkgoHelper()
+		var vm kubevirtv1.VirtualMachineInstance
+		Eventually(func() error { return k8sClient.Get(ctx, key(name), &vm) }).Should(Succeed())
+		return &vm
+	}
+	setVMStatus := func(name string, status kubevirtv1.VirtualMachineInstanceStatus) {
+		GinkgoHelper()
+		vm := getVM(name)
+		vm.Status = status
+		Expect(k8sClient.Update(ctx, vm)).To(Succeed())
+	}
+
+	It("creates a virtual machine that is reached and isolated like a pod", func() {
+		server := vmAsset("server-0")
+		server.Setup = "systemctl enable --now nfs-server\nfalse"
+		env := newEnv("vm1", server, asset("client"))
+		Expect(k8sClient.Create(ctx, env)).To(Succeed())
+		getPod("a-vm1-client")
+
+		vm := getVM("a-vm1-server-0")
+		Expect(metav1.IsControlledBy(vm, env)).To(BeTrue())
+		Expect(vm.Labels).To(HaveKeyWithValue(attemptLabel, "vm1"))
+		Expect(vm.Spec.Hostname).To(Equal("server-0"))
+		Expect(vm.Spec.Subdomain).To(Equal("a-vm1"))
+		Expect(vm.Spec.DNSConfig.Searches).To(ConsistOf("a-vm1.rootenv-labs.svc.cluster.test"))
+		Expect(vm.Spec.Domain.CPU.Cores).To(BeEquivalentTo(2))
+		Expect(vm.Spec.Domain.Memory.Guest.String()).To(Equal("1Gi"))
+		Expect(vm.Spec.Domain.Resources.Limits).To(HaveLen(3))
+		Expect(vm.Spec.Volumes[0].ContainerDisk.Image).To(Equal("centos"))
+
+		By("passing the setup script through a Secret")
+		var secret corev1.Secret
+		Expect(k8sClient.Get(ctx, key(vm.Spec.Volumes[1].CloudInitNoCloud.UserDataSecretRef.Name), &secret)).To(Succeed())
+		Expect(metav1.IsControlledBy(&secret, env)).To(BeTrue())
+		userData := string(secret.Data["userdata"])
+		Expect(userData).To(HavePrefix("#cloud-config\n"))
+		var config struct {
+			WriteFiles []struct{ Path, Content string } `json:"write_files"`
+		}
+		Expect(yaml.Unmarshal([]byte(userData), &config)).To(Succeed())
+		Expect(config.WriteFiles[0].Content).To(Equal(server.Setup))
+	})
+
+	DescribeTable("follows the state of a virtual machine",
+		func(name string, status kubevirtv1.VirtualMachineInstanceStatus, phase, message string) {
+			Expect(k8sClient.Create(ctx, newEnv(name, vmAsset("main")))).To(Succeed())
+			setVMStatus("a-"+name+"-main", status)
+			Eventually(func(g Gomega) {
+				env := getEnv(g, name)
+				g.Expect(env.Status.Phase).To(Equal(phase))
+				g.Expect(readyMessage(env)).To(Equal(message))
+			}).Should(Succeed())
+		},
+		Entry("starting", "vmstate1", kubevirtv1.VirtualMachineInstanceStatus{Phase: kubevirtv1.Scheduling},
+			phasePending, "waiting for: main"),
+		Entry("running", "vmstate2", kubevirtv1.VirtualMachineInstanceStatus{Phase: kubevirtv1.Running},
+			phaseReady, "all assets are ready"),
+		Entry("turned off, for example by a failed setup", "vmstate3",
+			kubevirtv1.VirtualMachineInstanceStatus{Phase: kubevirtv1.Succeeded}, phaseFailed, "stopped: main"),
+		Entry("over the namespace quota", "vmstate4", kubevirtv1.VirtualMachineInstanceStatus{
+			Phase: kubevirtv1.Pending,
+			Conditions: []kubevirtv1.VirtualMachineInstanceCondition{{
+				Type: kubevirtv1.VirtualMachineInstanceSynchronized, Status: corev1.ConditionFalse,
+				Reason: "FailedCreate", Message: `pods "virt-launcher-x" is forbidden: exceeded quota: labs`,
+			}},
+		}, phasePending, "waiting for: main "+reasonNoCapacity),
+	)
+
+	It("refuses virtual machines when they are turned off", func() {
+		r := &LabEnvironmentReconciler{MaxLabCPU: resource.MustParse("2"), MaxLabMemory: resource.MustParse("4Gi")}
+		Expect(r.checkSpec(newEnv("vmoff", vmAsset("main")))).To(MatchError(ContainSubstring("turned off")))
+	})
+
+	DescribeTable("rejects protocols that the asset type cannot offer", func(asset labv1alpha1.Asset, protocol string) {
+		asset.Protocols = []string{protocol}
+		Expect(apierrors.IsInvalid(k8sClient.Create(ctx, newEnv("protocols1", asset)))).To(BeTrue())
+	},
+		Entry("exec into a vm", vmAsset("main"), "exec"),
+		Entry("console of a container", asset("main"), "console"),
 	)
 
 	It("has no access outside the labs namespace", func() {

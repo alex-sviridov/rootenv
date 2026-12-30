@@ -35,7 +35,8 @@ func attemptName(env *labv1alpha1.LabEnvironment) string {
 	return "a-" + env.Name
 }
 
-// podName must match podName in services/relay/exec/backend.go.
+// podName is also the name of a virtual machine. It must match podName in
+// services/relay/exec/backend.go.
 func podName(env *labv1alpha1.LabEnvironment, asset string) string {
 	return attemptName(env) + "-" + asset
 }
@@ -83,6 +84,10 @@ func newService(env *labv1alpha1.LabEnvironment) *corev1.Service {
 	}
 }
 
+func searchDomain(env *labv1alpha1.LabEnvironment, clusterDomain string) string {
+	return fmt.Sprintf("%s.%s.svc.%s", attemptName(env), env.Namespace, clusterDomain)
+}
+
 func newPod(env *labv1alpha1.LabEnvironment, asset labv1alpha1.Asset, clusterDomain string) (*corev1.Pod, error) {
 	image, err := loadLabImageRef(asset.Image)
 	if err != nil {
@@ -101,7 +106,7 @@ func newPod(env *labv1alpha1.LabEnvironment, asset labv1alpha1.Asset, clusterDom
 			Hostname:  asset.Name,
 			Subdomain: attemptName(env),
 			DNSConfig: &corev1.PodDNSConfig{
-				Searches: []string{fmt.Sprintf("%s.%s.svc.%s", attemptName(env), env.Namespace, clusterDomain)},
+				Searches: []string{searchDomain(env, clusterDomain)},
 			},
 			// A lab pod is not restarted: its state would be lost anyway.
 			RestartPolicy:                 corev1.RestartPolicyNever,

@@ -1,0 +1,194 @@
+/*
+Copyright 2026.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package controller
+
+import (
+	"context"
+	"strings"
+
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	kubevirtv1 "kubevirt.io/api/core/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/yaml"
+
+	labv1alpha1 "github.com/alex-sviridov/rootenv/services/labenv-operator/api/v1alpha1"
+)
+
+// ensureVM creates the asset's virtual machine if needed and returns its status.
+func (r *LabEnvironmentReconciler) ensureVM(
+	ctx context.Context, env *labv1alpha1.LabEnvironment, asset labv1alpha1.Asset,
+) (labv1alpha1.AssetStatus, error) {
+	status := labv1alpha1.AssetStatus{Name: asset.Name, Phase: phasePending, Protocols: asset.Protocols}
+
+	desired, err := newVM(env, asset, r.ClusterDomain)
+	if err != nil {
+		return status, err
+	}
+	var vm kubevirtv1.VirtualMachineInstance
+	err = r.Get(ctx, client.ObjectKeyFromObject(desired), &vm)
+	if apierrors.IsNotFound(err) {
+		secret, err := newCloudInitSecret(env, asset)
+		if err != nil {
+			return status, err
+		}
+		if err := r.create(ctx, env, secret); err != nil {
+			return status, err
+		}
+		return status, r.create(ctx, env, desired)
+	}
+	if err != nil {
+		return status, err
+	}
+
+	switch vm.Status.Phase {
+	case kubevirtv1.Running, kubevirtv1.Succeeded, kubevirtv1.Failed:
+		status.Phase = string(vm.Status.Phase)
+	}
+	if !vm.DeletionTimestamp.IsZero() {
+		status.Phase = phaseTerminating
+	}
+	status.Reason = vmReason(&vm)
+	// The user may watch the machine boot. The login prompt waits for the setup script, see
+	// cloudInit.
+	status.Ready = status.Phase == string(kubevirtv1.Running)
+	return status, nil
+}
+
+// vmReason explains why KubeVirt cannot start the machine. KubeVirt tries again by itself.
+func vmReason(vm *kubevirtv1.VirtualMachineInstance) string {
+	for _, c := range vm.Status.Conditions {
+		if c.Type == kubevirtv1.VirtualMachineInstanceSynchronized && c.Status == corev1.ConditionFalse {
+			if strings.Contains(c.Message, "exceeded quota") {
+				return reasonNoCapacity
+			}
+			return c.Reason
+		}
+	}
+	return ""
+}
+
+// newVM returns a virtual machine that lives like a lab pod: it starts once, is never
+// restarted and keeps nothing.
+func newVM(
+	env *labv1alpha1.LabEnvironment, asset labv1alpha1.Asset, clusterDomain string,
+) (*kubevirtv1.VirtualMachineInstance, error) {
+	image, err := loadLabImageRef(asset.Image)
+	if err != nil {
+		return nil, err
+	}
+	limits, err := assetLimits(asset)
+	if err != nil {
+		return nil, err
+	}
+
+	name := podName(env, asset.Name)
+	cpu, memory := limits[corev1.ResourceCPU], limits[corev1.ResourceMemory]
+	virtio := kubevirtv1.DiskDevice{Disk: &kubevirtv1.DiskTarget{Bus: kubevirtv1.DiskBusVirtio}}
+	vm := &kubevirtv1.VirtualMachineInstance{
+		ObjectMeta: objectMeta(env, name),
+		Spec: kubevirtv1.VirtualMachineInstanceSpec{
+			Hostname:                      asset.Name,
+			Subdomain:                     attemptName(env),
+			DNSConfig:                     &corev1.PodDNSConfig{Searches: []string{searchDomain(env, clusterDomain)}},
+			TerminationGracePeriodSeconds: new(int64(0)),
+			Domain: kubevirtv1.DomainSpec{
+				CPU:    &kubevirtv1.CPU{Cores: uint32(cpu.Value())}, // Value rounds up
+				Memory: &kubevirtv1.Memory{Guest: &memory},
+				// KubeVirt adds its own overhead to the memory limit.
+				Resources: kubevirtv1.ResourceRequirements{Limits: limits},
+				Devices: kubevirtv1.Devices{
+					AutoattachGraphicsDevice: new(false),
+					// Keeps the output of a failed setup script in the pod's log.
+					LogSerialConsole: new(true),
+					Rng:              &kubevirtv1.Rng{},
+					Disks: []kubevirtv1.Disk{
+						{Name: "root", DiskDevice: virtio},
+						{Name: "cloud-init", DiskDevice: virtio},
+					},
+					// The machine stays behind the pod's address, so the network policy and
+					// the Service work as they do for pods.
+					Interfaces: []kubevirtv1.Interface{{
+						Name:       "default",
+						Masquerade: &kubevirtv1.InterfaceMasquerade{},
+					}},
+				},
+			},
+			Networks: []kubevirtv1.Network{{
+				Name: "default",
+				Pod:  &kubevirtv1.PodNetwork{},
+			}},
+			Volumes: []kubevirtv1.Volume{
+				{Name: "root",
+					ContainerDisk: &kubevirtv1.ContainerDiskSource{Image: image, ImagePullPolicy: corev1.PullIfNotPresent}},
+				{Name: "cloud-init",
+					CloudInitNoCloud: &kubevirtv1.CloudInitNoCloudSource{
+						UserDataSecretRef: &corev1.LocalObjectReference{Name: name},
+					}},
+			},
+		},
+	}
+	vm.Labels["rootenv.io/asset"] = asset.Name
+	return vm, nil
+}
+
+// newCloudInitSecret is needed because cloud-init data inside the machine's spec is limited to
+// 2048 bytes.
+func newCloudInitSecret(env *labv1alpha1.LabEnvironment, asset labv1alpha1.Asset) (*corev1.Secret, error) {
+	userData, err := cloudInit(asset.Setup)
+	if err != nil {
+		return nil, err
+	}
+	return &corev1.Secret{
+		ObjectMeta: objectMeta(env, podName(env, asset.Name)),
+		Data:       map[string][]byte{"userdata": userData},
+	}, nil
+}
+
+const (
+	// holdConsole makes the serial console wait for the setup script and then opens a root
+	// shell. It runs on every boot, before the console starts.
+	holdConsole = `mkdir -p /etc/systemd/system/serial-getty@.service.d
+cat > /etc/systemd/system/serial-getty@.service.d/rootenv.conf <<'EOF'
+[Service]
+TimeoutStartSec=infinity
+ExecStartPre=/bin/sh -c 'until [ -e /var/lib/rootenv/ready ]; do sleep 1; done'
+ExecStart=
+ExecStart=-/sbin/agetty --autologin root --noclear --keep-baud 115200 %I xterm-256color
+EOF
+systemctl daemon-reload
+`
+	// runSetup runs once, at the end of the first boot. Turning the machine off is how the
+	// operator learns that the script failed.
+	runSetup = `if sh -ex /var/lib/rootenv/setup.sh > /var/log/rootenv-setup.log 2>&1; then
+  touch /var/lib/rootenv/ready
+else
+  cat /var/log/rootenv-setup.log > /dev/console
+  sync
+  poweroff
+fi
+`
+)
+
+func cloudInit(setup string) ([]byte, error) {
+	config, err := yaml.Marshal(map[string]any{
+		"bootcmd":     []string{holdConsole},
+		"write_files": []map[string]string{{"path": "/var/lib/rootenv/setup.sh", "content": setup}},
+		"runcmd":      []string{runSetup},
+	})
+	return append([]byte("#cloud-config\n"), config...), err
+}
