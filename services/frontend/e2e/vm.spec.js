@@ -12,9 +12,7 @@ async function run(page, command) {
   await page.keyboard.type(`${command}\n`)
 }
 
-test('a lab with virtual machines', async ({ page }) => {
-  test.setTimeout(15 * 60_000)
-
+async function startLab(page, path) {
   await page.goto('/login')
   await page.getByRole('button', { name: 'Register' }).click()
   await page.getByLabel('Email').fill(`e2e-vm-${Date.now()}@test.local`)
@@ -23,8 +21,19 @@ test('a lab with virtual machines', async ({ page }) => {
   await page.getByRole('button', { name: 'Create account' }).click()
   await expect(page).toHaveURL('/')
 
-  await page.goto('/labs/ex342/nfsdebug11')
+  await page.goto(path)
   await page.getByRole('button', { name: 'Provision Lab' }).click()
+}
+
+// Also after a failure: the machines need too much memory to leave them behind.
+test.afterEach(async ({ page }) => {
+  await page.getByRole('button', { name: 'Decommission' }).click()
+  await expect(page.getByRole('button', { name: 'Provision Lab' })).toBeVisible({ timeout: 60_000 })
+})
+
+test('a lab with two virtual machines', async ({ page }) => {
+  test.setTimeout(15 * 60_000)
+  await startLab(page, '/labs/ex342/nfsdebug11')
   await expect(consoleButton(page, 1)).toBeVisible({ timeout: 5 * 60_000 })
 
   await test.step('the prompt appears when the machine is set up', async () => {
@@ -62,7 +71,36 @@ test('a lab with virtual machines', async ({ page }) => {
 
   await run(page, 'mkdir -p /mnt/nfs; showmount -e server-0; mount -t nfs server-0:/srv/nfs /mnt/nfs; mount | grep nfs')
   await expect(passed).toHaveCount(1, { timeout: 60_000 })
+})
 
-  await page.getByRole('button', { name: 'Decommission' }).click()
-  await expect(page.getByRole('button', { name: 'Provision Lab' })).toBeVisible({ timeout: 60_000 })
+test('a lab about systemd services', async ({ page }) => {
+  test.setTimeout(15 * 60_000)
+  await startLab(page, '/labs/ex342/servicefail')
+  await consoleButton(page, 0).click({ timeout: 5 * 60_000 })
+  await expect(terminal(page)).toContainText('[root@server-0 ~]#', { timeout: 5 * 60_000 })
+
+  const openTask = (title) => page.getByRole('button', { name: title }).click()
+  const passed = page.locator('.exercise-card.passed')
+
+  await run(page, 'systemctl start report; systemctl status --no-pager report-data')
+  await expect(passed).toHaveCount(1, { timeout: 60_000 })
+  await run(page, "mkdir /etc/systemd/system/report-data.service.d; printf '[Service]\\nExecStart=\\nExecStart=/usr/local/bin/report-prepare\\n' > /etc/systemd/system/report-data.service.d/fix.conf")
+  await run(page, 'systemctl daemon-reload; systemctl start report-data; systemctl status --no-pager report-data')
+  await expect(passed).toHaveCount(2, { timeout: 60_000 })
+
+  await openTask('A Failure Before the Program Starts')
+  await run(page, 'systemctl start report; sleep 2; systemctl status --no-pager report')
+  await expect(passed).toHaveCount(1, { timeout: 60_000 })
+  await run(page, 'useradd -r -s /sbin/nologin report; id report')
+  await expect(passed).toHaveCount(2, { timeout: 60_000 })
+
+  await openTask('A Failure Inside the Program')
+  await run(page, 'systemctl restart report; sleep 5; journalctl --no-pager -u report -n 5')
+  await expect(passed).toHaveCount(1, { timeout: 60_000 })
+  await run(page, 'systemctl disable --now old-portal; systemctl restart report; sleep 5; curl -s localhost:8080')
+  await expect(passed).toHaveCount(2, { timeout: 60_000 })
+
+  await openTask('Survive a Reboot')
+  await run(page, 'systemctl enable report; clear; systemctl is-enabled report old-portal')
+  await expect(passed).toHaveCount(1, { timeout: 60_000 })
 })
