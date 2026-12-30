@@ -10,7 +10,7 @@ Full description: `services/relay/README.md`. Contracts other modules depend on:
 
 ## Frontend
 - Terminal: `/relay/exec/<attempt>/<asset>/`; grades: `/relay/grade/<attempt>/`.
-- The token goes in the `pb_auth` cookie, set before connecting. **Never send it as a message**: relay-exec types every message into the shell.
+- The token goes in the `pb_auth` cookie (path `/relay/`), set before connecting and deleted on sign-out. **Never send it as a message**: relay-exec types every message into the shell.
 - A refused connection fails before the upgrade, so the browser sees only close code 1006. Code 1011 means the session failed.
 - Resize frame: `\x01`, columns, rows (uint16 little-endian).
 

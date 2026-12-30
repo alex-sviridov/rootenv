@@ -1,4 +1,5 @@
 import { pb } from '@/lib/pb'
+import { forgetRelayToken } from '@/lib/relay'
 
 export const login = (email, password) =>
   pb.collection('users').authWithPassword(email, password)
@@ -6,7 +7,10 @@ export const login = (email, password) =>
 export const register = (email, password, passwordConfirm) =>
   pb.collection('users').create({ email, password, passwordConfirm })
 
-export const logout = () => pb.authStore.clear()
+export function logout() {
+  forgetRelayToken()
+  pb.authStore.clear()
+}
 
 export const getAuthStore = () => pb.authStore
 
@@ -17,6 +21,3 @@ export const deleteAccount = (id) =>
   pb.collection('users').delete(id)
 
 export const authRefresh = () => pb.collection('users').authRefresh()
-
-export const updateSettings = (id, settings) =>
-  pb.collection('users').update(id, { settings })

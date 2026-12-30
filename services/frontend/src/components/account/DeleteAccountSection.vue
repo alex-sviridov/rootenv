@@ -1,12 +1,12 @@
 <script setup>
 import { ref } from 'vue'
-import { useRouter, RouterLink } from 'vue-router'
+import { RouterLink } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 import { fetchActiveAttempt } from '@/api/attempts'
+import { labPath } from '@/lib/labs'
 import FormField from '@/components/ui/FormField.vue'
 import AppButton from '@/components/ui/AppButton.vue'
 
-const router = useRouter()
 const user = useUserStore()
 
 const deletePassword = ref('')
@@ -25,10 +25,7 @@ function cancelDelete() {
   activeAttempt.value = null
 }
 
-async function confirmDelete() {
-  await user.deleteAccount(deletePassword.value)
-  if (!user.error) router.push('/login')
-}
+const confirmDelete = () => user.deleteAccount(deletePassword.value)
 </script>
 
 <template>
@@ -38,7 +35,7 @@ async function confirmDelete() {
 
     <template v-if="!confirmingDelete">
       <div v-if="activeAttempt" class="mb-4 rounded-lg bg-amber-500/10 border border-amber-500/25 p-3 text-xs text-amber-300">
-        You have an active lab session (<RouterLink :to="{ name: 'lab', params: { slug: activeAttempt.lab } }" class="underline hover:text-amber-100">{{ activeAttempt.lab_name }}</RouterLink>). Decommission it before deleting your account.
+        You have an active lab session (<RouterLink :to="labPath(activeAttempt.lab)" class="underline hover:text-amber-100">{{ activeAttempt.lab_name }}</RouterLink>). Decommission it before deleting your account.
       </div>
       <div class="flex flex-col gap-4">
         <FormField

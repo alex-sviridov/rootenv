@@ -12,10 +12,7 @@ const oldPassword = ref('')
 const password = ref('')
 const passwordConfirm = ref('')
 
-async function submit() {
-  await user.updatePassword(oldPassword.value, password.value, passwordConfirm.value)
-  if (!user.error) router.push('/login')
-}
+const submit = () => user.updatePassword(oldPassword.value, password.value, passwordConfirm.value)
 </script>
 
 <template>

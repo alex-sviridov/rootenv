@@ -1,9 +1,11 @@
 <script setup>
 import { computed } from 'vue'
+import { RouterLink } from 'vue-router'
 import { ArrowPathIcon } from '@heroicons/vue/24/outline'
 import { ExclamationTriangleIcon } from '@/config/labStates'
 import { useAttemptsStore } from '@/stores/attempts'
 import { useLabTimer } from '@/composables/useLabTimer'
+import { labPath } from '@/lib/labs'
 import LabSessionHeader from '@/components/lab/LabSessionHeader.vue'
 import ServerRow from '@/components/lab/ServerRow.vue'
 
@@ -67,10 +69,10 @@ async function refresh() {
           <ExclamationTriangleIcon class="w-3.5 h-3.5 text-amber-400 shrink-0" />
           <span class="text-xs font-medium text-amber-300">Another lab is active</span>
         </div>
-        <a
+        <RouterLink
           class="block w-full text-left text-xs text-slate-400 hover:text-indigo-300 transition-colors truncate"
-          :href="`/labs/${anotherLabRunning.lab.replace('_', '/')}`"
-        >→ {{ anotherLabRunning.lab_name }}</a>
+          :to="labPath(anotherLabRunning.lab)"
+        >→ {{ anotherLabRunning.lab_name }}</RouterLink>
       </div>
 
       <!-- Active servers list -->

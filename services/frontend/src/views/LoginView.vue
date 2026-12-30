@@ -34,7 +34,7 @@ function switchMode(m) {
 <template>
   <div class="flex items-center justify-center min-h-full py-16 px-4">
     <div class="w-full max-w-sm">
-      <h1 class="text-2xl font-bold text-white mb-8 text-center">LinuxLab</h1>
+      <h1 class="text-2xl font-bold text-white mb-8 text-center">Rootenv</h1>
 
       <div class="flex rounded-lg bg-slate-800 p-1 mb-6">
         <button

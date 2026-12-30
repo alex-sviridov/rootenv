@@ -1,4 +1,4 @@
-# LinuxLab Architecture
+# Rootenv Architecture
 
 Web interface for interactive Linux learning — browse labs, provision a terminal, follow content in the browser.
 

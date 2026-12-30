@@ -1,7 +1,6 @@
 <script setup>
 import { ref, computed, watch, onUnmounted } from 'vue'
 import { ChevronLeftIcon, ChevronRightIcon } from '@heroicons/vue/24/outline'
-import { useUserStore } from '@/stores/user'
 import { useLabSession } from '@/composables/useLabSession'
 import LabNavigation from '@/components/lab/LabNavigation.vue'
 import LabControls from '@/components/lab/LabControls.vue'
@@ -14,8 +13,6 @@ const {
   attemptId, grades,
 } = useLabSession()
 
-const userStore = useUserStore()
-
 const labId = computed(() => lab.value?.id)
 const labName = computed(() => lab.value?.title)
 const labTasks = computed(() => lab.value?.content ?? [])
@@ -24,6 +21,7 @@ const labTasks = computed(() => lab.value?.content ?? [])
 const MIN_W     = 200
 const SIDEBAR_W = 256
 const DIVIDER_W = 5
+const WIDTH_KEY = 'consoleWidth'
 
 // ─── panel visibility ────────────────────────────────────────────────────────
 const contentVisible = ref(true)
@@ -51,18 +49,12 @@ const consoleStyle = computed(() => {
   return { width: consoleWidth.value + 'px' }
 })
 
-let _saveTimer = null
-function scheduleSave(width) {
-  clearTimeout(_saveTimer)
-  _saveTimer = setTimeout(() => userStore.saveSetting('dividerConsoleWidth', width), 800)
-}
-
 const ro = new ResizeObserver(([entry]) => {
   const w = entry.contentRect.width
   const avail = w - SIDEBAR_W - DIVIDER_W
   if (containerWidth.value === 0) {
-    const saved = userStore.settings.dividerConsoleWidth
-    consoleWidth.value = saved ?? Math.round(avail * 0.4)
+    const saved = Number(localStorage.getItem(WIDTH_KEY)) || Math.round(avail * 0.4)
+    consoleWidth.value = Math.min(saved, avail - MIN_W)
   } else {
     const prevAvail = containerWidth.value - SIDEBAR_W - DIVIDER_W
     consoleWidth.value = Math.round(consoleWidth.value * (avail / prevAvail))
@@ -71,7 +63,7 @@ const ro = new ResizeObserver(([entry]) => {
 })
 
 watch(flexContainer, (el) => { ro.disconnect(); if (el) ro.observe(el) })
-onUnmounted(() => { ro.disconnect(); clearTimeout(_saveTimer) })
+onUnmounted(() => ro.disconnect())
 
 let _moveHandler = null
 let _upHandler   = null
@@ -91,7 +83,7 @@ function onDividerMousedown(e) {
   }
   _upHandler = () => {
     isDragging.value = false
-    scheduleSave(consoleWidth.value)
+    localStorage.setItem(WIDTH_KEY, consoleWidth.value)
     document.removeEventListener('mousemove', _moveHandler)
     document.removeEventListener('mouseup', _upHandler)
     _moveHandler = null
@@ -129,6 +121,7 @@ onUnmounted(() => {
     >
       <!-- drag bar -->
       <div
+        role="separator"
         class="absolute inset-0 cursor-col-resize transition-colors"
         :class="isDividerHovered || isDragging ? 'bg-slate-600' : 'bg-slate-800'"
         @mousedown="onDividerMousedown"

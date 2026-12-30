@@ -1,4 +1,7 @@
 <script setup>
+import { useId } from 'vue'
+
+const id = useId()
 defineProps({
   label: { type: String, required: true },
   type: { type: String, default: 'text' },
@@ -12,8 +15,9 @@ defineEmits(['update:modelValue'])
 
 <template>
   <div class="flex flex-col gap-1.5">
-    <label class="text-xs font-medium text-slate-400 uppercase tracking-wide">{{ label }}</label>
+    <label :for="id" class="text-xs font-medium text-slate-400 uppercase tracking-wide">{{ label }}</label>
     <input
+      :id="id"
       :type="type"
       :value="modelValue"
       :autocomplete="autocomplete"

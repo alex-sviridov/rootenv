@@ -2,32 +2,28 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const {
   mockGetFirstListItem,
-  mockGetList,
   mockCreate,
   mockUpdate,
   mockSubscribe,
   mockCollection,
 } = vi.hoisted(() => {
   const mockGetFirstListItem = vi.fn()
-  const mockGetList = vi.fn()
   const mockCreate = vi.fn()
   const mockUpdate = vi.fn()
   const mockSubscribe = vi.fn()
   const mockCollection = vi.fn(() => ({
     getFirstListItem: mockGetFirstListItem,
-    getList: mockGetList,
     create: mockCreate,
     update: mockUpdate,
     subscribe: mockSubscribe,
   }))
-  return { mockGetFirstListItem, mockGetList, mockCreate, mockUpdate, mockSubscribe, mockCollection }
+  return { mockGetFirstListItem, mockCreate, mockUpdate, mockSubscribe, mockCollection }
 })
 
 vi.mock('@/lib/pb', () => ({ pb: { collection: mockCollection, authStore: { record: { id: 'user-1' } } } }))
 
 import {
   fetchLastAttempt,
-  fetchAttempts,
   createAttempt,
   fetchActiveAttempt,
   decommissionAttempt,
@@ -57,34 +53,6 @@ describe('fetchLastAttempt', () => {
   it('propagates errors', async () => {
     mockGetFirstListItem.mockRejectedValue(new Error('network error'))
     await expect(fetchLastAttempt('lab-1')).rejects.toThrow('network error')
-  })
-})
-
-describe('fetchAttempts', () => {
-  it('queries attempts collection with page, perPage, filter and sort', async () => {
-    const page = { items: [], page: 2, totalPages: 3 }
-    mockGetList.mockResolvedValue(page)
-
-    const result = await fetchAttempts('lab-1', 2, 5)
-
-    expect(mockCollection).toHaveBeenCalledWith('attempts')
-    expect(mockGetList).toHaveBeenCalledWith(2, 5, {
-      filter: 'lab = "lab-1"',
-      sort: '-updated',
-      requestKey: 'attempts-list-lab-1-2',
-    })
-    expect(result).toEqual(page)
-  })
-
-  it('includes page number in requestKey to allow concurrent page fetches', async () => {
-    mockGetList.mockResolvedValue({ items: [], page: 3, totalPages: 5 })
-    await fetchAttempts('lab-1', 3, 10)
-    expect(mockGetList).toHaveBeenCalledWith(3, 10, expect.objectContaining({ requestKey: 'attempts-list-lab-1-3' }))
-  })
-
-  it('propagates errors', async () => {
-    mockGetList.mockRejectedValue(new Error('not found'))
-    await expect(fetchAttempts('lab-1', 1, 10)).rejects.toThrow('not found')
   })
 })
 
