@@ -77,7 +77,7 @@ Use `type: vm` when a lab needs a real system: systemd, SELinux, firewalld, LVM,
 
 - The student watches the machine boot. The prompt appears when `setup` has succeeded, so long scripts are felt as a slow boot.
 - The student can read `setup` inside the machine. Do not put answers there.
-- `console` is a serial line: 80×24, one window per machine.
+- `console` is a serial line: 80×24, one window per machine. The page calls it `tty`.
 - One lab may use 2 CPUs and 4 GiB of memory in total by default (`labs.maxCPU`, `labs.maxMemory` of the chart).
 - `make labs-test` skips labs with virtual machines, because it runs in Docker. Start them with `make dev VM=1`.
 

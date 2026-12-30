@@ -3,11 +3,11 @@ import { mount } from '@vue/test-utils'
 import ServerRow from '../ServerRow.vue'
 
 describe('ServerRow', () => {
-  it.each(['exec', 'console'])('has a button named after the protocol: %s', async (protocol) => {
+  it.each([['exec', 'exec'], ['console', 'tty']])('shows the protocol %s as the button %s', async (protocol, label) => {
     const server = { name: 'server-0', state: 'provisioned', status: 'poweredon', protocols: [protocol] }
     const wrapper = mount(ServerRow, { props: { server } })
     const buttons = wrapper.findAll('button')
-    expect(buttons.map(b => b.text())).toEqual([protocol])
+    expect(buttons.map(b => b.text())).toEqual([label])
     await buttons[0].trigger('click')
     expect(wrapper.emitted('open-tab')).toEqual([[{ server, protocol }]])
   })
