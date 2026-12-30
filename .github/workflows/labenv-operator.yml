@@ -43,3 +43,5 @@ jobs:
         with:
           version: v2.16.0
           working-directory: services/labenv-operator
+      - name: Check the scripts of virtual machines
+        run: shellcheck services/labenv-operator/internal/controller/vm/*.sh

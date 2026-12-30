@@ -19,6 +19,8 @@ package controller
 import (
 	"cmp"
 	"context"
+	_ "embed"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -164,65 +166,30 @@ func newCloudInitSecret(
 	}, nil
 }
 
-const (
-	// defaultUser must match defaultSSHUser in services/relay/exec/sshuser.go.
-	defaultUser = "root"
+// defaultUser must match defaultSSHUser in services/relay/exec/sshuser.go.
+const defaultUser = "root"
 
-	// createUser, holdConsole and allowSSH run on every boot, before anyone can log in.
-	createUser = `id "$USER" || useradd -m -s /bin/bash "$USER"
-`
-	// holdConsole makes the serial console wait for the setup script and then opens a shell.
-	holdConsole = `mkdir -p /etc/systemd/system/serial-getty@.service.d
-cat > /etc/systemd/system/serial-getty@.service.d/rootenv.conf <<'EOF'
-[Service]
-TimeoutStartSec=infinity
-ExecStartPre=/bin/sh -c 'until [ -e /var/lib/rootenv/ready ]; do sleep 1; done'
-ExecStart=
-ExecStart=-/sbin/agetty --autologin $USER --noclear --keep-baud 115200 %I xterm-256color
-EOF
-systemctl daemon-reload
-`
-	// allowSSH lets relay-exec log in as the user, and nobody else. The key is not in the home
-	// directory, where the user may delete it. A login ends with status 75, which relay-exec knows
-	// as "try again", until the setup script has succeeded, and if relay-exec is looking for
-	// another machine: the key is the same everywhere, and addresses are used again. Refusing the
-	// key instead would make sshd block relay-exec for too many failures.
-	allowSSH = `mkdir -p /etc/ssh/rootenv /etc/ssh/sshd_config.d
-cat > "/etc/ssh/rootenv/$USER" <<'EOF'
-restrict,pty,command="[ \"$SSH_ORIGINAL_COMMAND\" = $MACHINE ] && [ -e /var/lib/rootenv/ready ] || exit 75; exec $SHELL -l" $KEY
-EOF
-echo 'AuthorizedKeysFile .ssh/authorized_keys /etc/ssh/rootenv/%u' > /etc/ssh/sshd_config.d/00-rootenv.conf
-`
-	// runSetup runs once, at the end of the first boot. Turning the machine off is how the
-	// operator learns that the script failed.
-	runSetup = `install -m 600 /dev/null /var/log/rootenv-setup.log
-if sh -ex /var/lib/rootenv/setup.sh > /var/log/rootenv-setup.log 2>&1; then
-  touch /var/lib/rootenv/ready
-else
-  # /dev/console may be a screen that the machine does not have.
-  for tty in $(cat /sys/class/tty/console/active); do
-    cat /var/log/rootenv-setup.log > "/dev/$tty"
-  done
-  sync
-  poweroff
-fi
-`
+var (
+	//go:embed vm/boot.sh
+	bootScript string
+	//go:embed vm/boot-ssh.sh
+	bootSSHScript string
+	//go:embed vm/setup.sh
+	setupScript string
 )
 
 // cloudInit sets up the machine. relay-exec must ask for it by its name.
 func cloudInit(asset labv1alpha1.Asset, name, sshPublicKey string) ([]byte, error) {
-	user := cmp.Or(asset.User, defaultUser)
-	boot := createUser + holdConsole
+	boot := fmt.Sprintf("LAB_USER='%s'\n", cmp.Or(asset.User, defaultUser)) + bootScript
 	if slices.Contains(asset.Protocols, "ssh") {
-		boot += allowSSH
+		boot += fmt.Sprintf("MACHINE='%s'\nSSH_KEY='%s'\n", name, sshPublicKey) + bootSSHScript
 	}
-	boot = strings.NewReplacer("$USER", user, "$MACHINE", name, "$KEY", sshPublicKey).Replace(boot)
 	config, err := yaml.Marshal(map[string]any{
 		"bootcmd": []string{boot},
 		"write_files": []map[string]string{{
 			"path": "/var/lib/rootenv/setup.sh", "content": asset.Setup, "permissions": "0600",
 		}},
-		"runcmd": []string{runSetup},
+		"runcmd": []string{setupScript},
 	})
 	return append([]byte("#cloud-config\n"), config...), err
 }
