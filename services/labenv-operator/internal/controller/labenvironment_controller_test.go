@@ -369,7 +369,7 @@ var _ = Describe("LabEnvironment operator", Ordered, func() {
 		Expect(yaml.Unmarshal([]byte(userData), &config)).To(Succeed())
 		Expect(config.WriteFiles[0].Content).To(Equal(server.Setup))
 		Expect(config.WriteFiles[0].Permissions).To(Equal("0600"))
-		Expect(config.BootCmd[0]).To(ContainSubstring("--autologin root"))
+		Expect(config.BootCmd[0]).To(HavePrefix("LAB_USER='root'\n"))
 		Expect(config.BootCmd[0]).NotTo(ContainSubstring("ssh"))
 	})
 
@@ -384,12 +384,9 @@ var _ = Describe("LabEnvironment operator", Ordered, func() {
 		}
 		Expect(yaml.Unmarshal(userData, &config)).To(Succeed())
 		Expect(config.BootCmd[0]).To(And(
-			ContainSubstring(`id "student" || useradd -m -s /bin/bash "student"`),
-			ContainSubstring("--autologin student "),
-			ContainSubstring(`cat > "/etc/ssh/rootenv/student"`),
-			ContainSubstring(`[ \"$SSH_ORIGINAL_COMMAND\" = a-x1-server-0 ] && [ -e /var/lib/rootenv/ready ] || exit 75;`),
-			ContainSubstring(`exec $SHELL -l" ssh-ed25519 AAAA`+"\n"),
-			Not(ContainSubstring("$USER")),
+			HavePrefix("LAB_USER='student'\n"),
+			ContainSubstring("MACHINE='a-x1-server-0'\nSSH_KEY='ssh-ed25519 AAAA'\n"),
+			HaveSuffix(bootSSHScript),
 		))
 	})
 
