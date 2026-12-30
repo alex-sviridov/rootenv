@@ -1,4 +1,4 @@
-FROM ubuntu:22.04
+FROM ubuntu:26.04
 LABEL org.opencontainers.image.source=https://github.com/alex-sviridov/rootenv
 
 RUN apt-get update -y && \
