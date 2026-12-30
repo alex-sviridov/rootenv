@@ -60,6 +60,7 @@ class Lab:
         self.assets = definition["environment"]["assets"]
         self.exercises = extract_exercises(definition["content"])
         self.passed = set()
+        self.stamps = {}
         self.servers = {}
         self.project = project
 
@@ -91,14 +92,20 @@ class Lab:
                 self.passed.add(exercise["id"])
 
     def check(self):
-        """Runs the scripts of "check" exercises, like relay-exec does when something changes."""
+        """Runs the scripts of "check" exercises, like relay-exec does: with a path only after a change."""
         for exercise in self.exercises:
-            if exercise["type"] == "check" and exercise["id"] not in self.passed:
-                container = self.servers[exercise["asset"]].container
-                done = subprocess.run(["docker", "exec", container, "sh", "-c", exercise["template"]],
-                                      capture_output=True, text=True, timeout=10)
-                if done.returncode == 0:
-                    self.passed.add(exercise["id"])
+            if exercise["type"] != "check" or exercise["id"] in self.passed:
+                continue
+            host = self.servers[exercise["asset"]].host
+            if exercise["path"]:
+                stamp = host.run("stat -L -c '%%i %%z' %s", exercise["path"]).stdout
+                if self.stamps.get(exercise["id"]) == stamp:
+                    continue
+                self.stamps[exercise["id"]] = stamp
+            done = host.run("timeout 10 sh -c %s", exercise["template"])
+            print(f"[check {exercise['id']}] exit {done.rc}", done.stdout, done.stderr)
+            if done.rc == 0:
+                self.passed.add(exercise["id"])
 
     @contextmanager
     def task(self, number):

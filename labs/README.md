@@ -118,9 +118,11 @@ template:
 ````
 
 - `asset` is required and must be a container; virtual machines are not supported yet.
-- `path` is optional: an absolute path of a file or directory. The script runs when it changes, about a second later, but not more often than every five seconds. Without `path` it runs every five seconds, for example to check a service or a user. Keep such scripts light.
+- `path` is optional: an absolute path. The script runs about a second after this file changes, but not more often than every five seconds. For a directory only added, removed and renamed files count, not changes inside them.
+- Without `path` the script runs every five seconds. Give a `path` whenever there is one, the student gets the answer sooner: `/etc/passwd` for a new user, `/etc/fstab` for a mount, the pid file of a service.
+- Scripts of a server run one after another, so keep them quick.
 - The script runs with `sh` as the user of the image, normally root, and has ten seconds. It must not change the server. To check as another user: `su bob -c 'test -r /srv/report'`.
-- It must fail before the student has done the task: it also runs right after `setup`.
+- It must fail before the student has done the task: it also runs once after `setup`.
 
 A task may have zero, one, or several exercise blocks. `labs-sync.py` numbers each one `"<task#>.<exercise#>"` (1-indexed, exercise number resets per task), validates any `asset` reference against `environment.assets`, and — only at sync time, for storage — rewrites each block down to just `id` and `description` before it reaches PocketBase, so `type`/`asset`/`path`/`template` never reach the frontend.
 
