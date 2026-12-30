@@ -1,6 +1,7 @@
 name: Images
 
-# Pull request: builds and scans all images of docker-bake.hcl.
+# Pull request that changes what the images consist of: builds and scans all images of
+# docker-bake.hcl.
 # Tag v*: also publishes them under the name of the tag, and as `latest` unless it is a
 # pre-release such as v0.1.0-rc.1.
 # Every week: scans them again, new vulnerabilities are found in old code.
@@ -10,7 +11,15 @@ on:
     tags: ['v*']
   pull_request:
     branches: [master]
-    paths: [ 'services/**', 'labs/**', 'scripts/**', 'docker-bake.hcl', '.trivyignore.yaml', '.github/workflows/images.yml' ]
+    paths:
+      - '**/Dockerfile'
+      - '**/go.mod'
+      - 'services/frontend/package-lock.json'
+      - 'services/backend/pocketbase.sha256'
+      - 'labs/images/**'
+      - 'docker-bake.hcl'
+      - '.trivyignore.yaml'
+      - '.github/workflows/images.yml'
   schedule:
     - cron: '0 6 * * 1'
 

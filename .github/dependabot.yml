@@ -2,20 +2,20 @@ version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
-    schedule: {interval: weekly}
+    schedule: {interval: monthly}
     groups:
       actions: {patterns: ['*']}
 
   - package-ecosystem: gomod
     directories: [/services/attempt-controller, /services/relay]
-    schedule: {interval: weekly}
+    schedule: {interval: monthly}
     groups:
       go: {patterns: ['*']}
 
   # controller-runtime supports one Kubernetes version. Raise k8s.io/* together with it, by hand.
   - package-ecosystem: gomod
     directory: /services/labenv-operator
-    schedule: {interval: weekly}
+    schedule: {interval: monthly}
     groups:
       go: {patterns: ['*']}
     ignore:
@@ -24,12 +24,12 @@ updates:
 
   - package-ecosystem: npm
     directory: /services/frontend
-    schedule: {interval: weekly}
+    schedule: {interval: monthly}
     groups:
       npm: {patterns: ['*']}
 
   - package-ecosystem: docker
     directories: ['/services/**/*', /scripts, '/labs/images/*']
-    schedule: {interval: weekly}
+    schedule: {interval: monthly}
     groups:
       docker: {patterns: ['*']}
