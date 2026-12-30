@@ -16,3 +16,4 @@ RUN LIBGUESTFS_BACKEND=direct LIBGUESTFS_BACKEND_SETTINGS=force_tcg virt-customi
 
 FROM scratch
 COPY --from=build --chown=107:107 /disk/ /disk/
+USER 107
