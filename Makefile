@@ -2,14 +2,16 @@
 
 # Local development at https://localhost:8443: a k3d cluster in Docker, updated on every
 # change. kind cannot run pods with user namespaces. `make dev VM=1` also installs KubeVirt for
-# labs with virtual machines; the API server options are for deploy/dev/kubevirt.yaml.
+# labs with virtual machines; the API server options are for deploy/dev/kubevirt.yaml. The kubelet
+# option keeps it from deleting images when the disk is almost full: they are not in any registry.
 KUBEVIRT_VERSION := v1.10.0
 KUBECTL := kubectl --context k3d-rootenv
 dev:
 	k3d cluster list rootenv >/dev/null 2>&1 || k3d cluster create rootenv --no-lb --wait \
 		--k3s-arg --disable=traefik@server:0 \
 		--k3s-arg --kube-apiserver-arg=feature-gates=MutatingAdmissionPolicy=true@server:0 \
-		--k3s-arg --kube-apiserver-arg=runtime-config=admissionregistration.k8s.io/v1beta1=true@server:0
+		--k3s-arg --kube-apiserver-arg=runtime-config=admissionregistration.k8s.io/v1beta1=true@server:0 \
+		--k3s-arg --kubelet-arg=image-gc-high-threshold=100@server:0
 ifdef VM
 	$(KUBECTL) apply --server-side -f https://github.com/kubevirt/kubevirt/releases/download/$(KUBEVIRT_VERSION)/kubevirt-operator.yaml
 	$(KUBECTL) wait crd/kubevirts.kubevirt.io --for=condition=Established
