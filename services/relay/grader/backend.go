@@ -15,7 +15,7 @@ import (
 type Backend struct {
 	store      Store
 	checker    Checker
-	checkRetry time.Duration
+	retryDelay time.Duration
 
 	mu       sync.Mutex
 	attempts map[string]*attempt
@@ -23,7 +23,7 @@ type Backend struct {
 
 // NewBackend creates a Backend. Without a checker, "check" tasks cannot pass.
 func NewBackend(store Store, checker Checker) *Backend {
-	return &Backend{store: store, checker: checker, checkRetry: defaultCheckRetry, attempts: make(map[string]*attempt)}
+	return &Backend{store: store, checker: checker, retryDelay: defaultRetryDelay, attempts: make(map[string]*attempt)}
 }
 
 // Serve sends grades to the client until it disconnects.
@@ -52,7 +52,7 @@ func (b *Backend) acquire(attemptID string) (*attempt, error) {
 	b.mu.Lock()
 	a := b.attempts[attemptID]
 	if a == nil {
-		a = &attempt{id: attemptID, store: b.store, checker: b.checker, checkRetry: b.checkRetry}
+		a = &attempt{id: attemptID, store: b.store, checker: b.checker, retryDelay: b.retryDelay}
 		a.ctx, a.stop = context.WithCancel(context.Background())
 		b.attempts[attemptID] = a
 	}

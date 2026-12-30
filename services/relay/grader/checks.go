@@ -12,8 +12,6 @@ import (
 	"time"
 )
 
-const defaultCheckRetry = 5 * time.Second
-
 // Checker runs the "check" tasks of a server and reports the ID of each one that passes. It
 // returns when the connection to the server ends.
 type Checker interface {
@@ -49,15 +47,22 @@ func (c RelayChecker) Watch(ctx context.Context, attemptID, asset string, passed
 // watch follows the checks of one server until all of them have passed or the attempt is
 // released. After a lost connection the checks run again, so changes meanwhile are not missed.
 func (a *attempt) watch(asset string) {
+	ctx, cancel := context.WithCancel(a.ctx)
+	defer cancel()
 	for a.hasOpenChecks(asset) {
-		err := a.checker.Watch(a.ctx, a.id, asset, func(id string) { a.pass(asset, id) })
+		err := a.checker.Watch(ctx, a.id, asset, func(id string) {
+			a.pass(asset, id)
+			if !a.hasOpenChecks(asset) {
+				cancel()
+			}
+		})
 		if err != nil && !errors.Is(err, context.Canceled) {
 			slog.Debug("checks are not running", "attempt_id", a.id, "asset", asset, "err", err)
 		}
 		select {
-		case <-a.ctx.Done():
+		case <-ctx.Done():
 			return
-		case <-time.After(a.checkRetry):
+		case <-time.After(a.retryDelay):
 		}
 	}
 }
@@ -83,7 +88,7 @@ func (a *attempt) pass(asset, id string) {
 	for _, task := range a.tasks {
 		if task.ID == id && task.Type == typeCheck && task.Asset == asset && !a.passed[id] {
 			a.passed[id] = true
-			a.publish(true)
+			a.publish()
 		}
 	}
 }

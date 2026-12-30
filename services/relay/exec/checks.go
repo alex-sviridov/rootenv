@@ -15,7 +15,10 @@ import (
 )
 
 //go:embed checks.sh
-var watchFunction string
+var checkFunctions string
+
+// maxCheckOutput is plenty for the IDs. The student is root in the server and may print anything.
+const maxCheckOutput = 4 * 1024
 
 // Runner runs a command in a lab server until it ends or ctx is cancelled.
 type Runner interface {
@@ -61,18 +64,27 @@ func (c *Checks) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	script := checkScript(exercises)
 	stdin, stdinW := io.Pipe()
-	defer func() { _ = stdin.Close() }()
+	defer func() { _ = stdinW.Close() }()
 	go func() { _, _ = io.WriteString(stdinW, script) }() // stays open: the end of stdin stops the script
 
 	// The script goes through stdin because arguments are visible to everyone in the server.
 	command := []string{"/bin/sh", "-c", fmt.Sprintf(`eval "$(head -c %d)"`, len(script))}
 	log.Info("checks started", "exercises", len(exercises))
-	err = c.Runner.Run(r.Context(), target, command, stdin, flushWriter{w})
-	if err != nil && r.Context().Err() == nil {
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	// The Runner may still write after it has returned, so it must not get the response itself.
+	stdout, stdoutW := io.Pipe()
+	defer func() { _ = stdout.Close() }()
+	go func() { _ = stdoutW.CloseWithError(c.Runner.Run(ctx, target, command, stdin, stdoutW)) }()
+	n, err := io.Copy(flushWriter{w}, io.LimitReader(stdout, maxCheckOutput))
+	switch {
+	case n == maxCheckOutput:
+		log.Warn("checks stopped: too much output")
+	case err != nil && r.Context().Err() == nil:
 		log.Warn("checks failed", "err", err)
-		return
+	default:
+		log.Info("checks ended")
 	}
-	log.Info("checks ended")
 }
 
 func (e *labEnvironment) ready(asset string) bool {
@@ -96,14 +108,18 @@ func (e *labEnvironment) openChecks(asset string) []exercise {
 }
 
 func checkScript(exercises []exercise) string {
-	var b strings.Builder
-	b.WriteString(watchFunction)
-	b.WriteString("pids=\n")
-	for _, ex := range exercises {
-		fmt.Fprintf(&b, "watch %s %s %s &\npids=\"$pids $!\"\n", shellQuote(ex.ID), shellQuote(ex.Path), shellQuote(ex.Template))
+	var checks, paths strings.Builder
+	for i, ex := range exercises {
+		fmt.Fprintf(&checks, "check %d %s %s %s\n", i, shellQuote(ex.ID), shellQuote(ex.Path), shellQuote(ex.Template))
+		if ex.Path != "" {
+			paths.WriteString(" " + shellQuote(ex.Path))
+		}
 	}
-	b.WriteString("cat > /dev/null\nkill $pids 2> /dev/null\n")
-	return b.String()
+	return checkFunctions +
+		"checks() {\n" + checks.String() + "}\n" +
+		"watch" + paths.String() + " &\n" +
+		"cat > /dev/null\n" + // until relay-exec disconnects
+		"kill $!\n"
 }
 
 func shellQuote(s string) string {

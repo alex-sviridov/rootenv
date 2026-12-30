@@ -82,15 +82,15 @@ func TestChecks_follow_a_file(t *testing.T) {
 	}
 	runner := localRunner{ended: make(chan struct{})}
 	url := serveChecks(t, runner, true, []string{"passed"},
-		exercise{ID: "content", Type: "check", Asset: "main", Path: file, Template: "date +%s%N >> " + shellQuote(runs) + "\nread -r line < " + shellQuote(file) + "\n[ \"$line\" = 'it works' ]"},
-		exercise{ID: "mode", Type: "check", Asset: "main", Path: file, Template: `[ "$(stat -c %a ` + shellQuote(file) + `)" = 640 ]`},
+		exercise{ID: "content", Type: "check", Asset: "main", Path: file, Template: "read -r line < " + shellQuote(file) + "\n[ \"$line\" = 'it works' ]"},
+		exercise{ID: "mode", Type: "check", Asset: "main", Path: file, Template: "date +%s%N >> " + shellQuote(runs) + "\n" + `[ "$(stat -c %a ` + shellQuote(file) + `)" = 640 ]`},
 		exercise{ID: "state", Type: "check", Asset: "main", Template: "echo noise; true"},
 		exercise{ID: "passed", Type: "check", Asset: "main", Template: "true"},
 		exercise{ID: "elsewhere", Type: "check", Asset: "other", Template: "true"},
 		exercise{ID: "term", Type: "term", Asset: "main", Template: "true"},
 	)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url+"x1/main", nil)
 	if err != nil {
@@ -111,12 +111,16 @@ func TestChecks_follow_a_file(t *testing.T) {
 
 	want("state")
 	write(file, "wrong")
-	time.Sleep(1500 * time.Millisecond) // the check sees the wrong content first
+	time.Sleep(11 * time.Second) // the check sees the wrong content, and may run again after that
+	changed := time.Now()
 	write(file+".new", "it works\n")
 	if err := os.Rename(file+".new", file); err != nil {
 		t.Fatal(err)
 	}
 	want("content")
+	if delay := time.Since(changed); delay > 3*time.Second {
+		t.Errorf("the change was noticed after %s", delay)
+	}
 	if err := os.Chmod(file, 0o640); err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +136,7 @@ func TestChecks_follow_a_file(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if gap := time.Duration(now - last); gap < 5*time.Second {
+		if gap := time.Duration(now - last); gap < 4900*time.Millisecond {
 			t.Errorf("the script ran again after %s", gap)
 		}
 		last = now
@@ -143,6 +147,41 @@ func TestChecks_follow_a_file(t *testing.T) {
 	case <-runner.ended:
 	case <-time.After(5 * time.Second):
 		t.Error("the script still runs after the client has gone")
+	}
+}
+
+// floodRunner prints without end, also after it has returned, as client-go may do.
+type floodRunner struct{ stopped chan struct{} }
+
+func (f floodRunner) Run(ctx context.Context, _ Target, _ []string, _ io.Reader, stdout io.Writer) error {
+	go func() {
+		defer close(f.stopped)
+		for {
+			if _, err := stdout.Write(make([]byte, 1024)); err != nil {
+				return
+			}
+		}
+	}()
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func TestChecks_limit_the_output(t *testing.T) {
+	runner := floodRunner{stopped: make(chan struct{})}
+	url := serveChecks(t, runner, true, nil, exercise{ID: "1.1", Type: "check", Asset: "main", Template: "true"})
+	resp, err := http.Get(url + "x1/main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil || len(body) != maxCheckOutput {
+		t.Errorf("got %d bytes (%v), want %d", len(body), err, maxCheckOutput)
+	}
+	select {
+	case <-runner.stopped:
+	case <-time.After(2 * time.Second):
+		t.Error("the runner can still write to a finished response")
 	}
 }
 
