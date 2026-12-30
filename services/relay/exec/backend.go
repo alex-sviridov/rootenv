@@ -24,8 +24,8 @@ type Backend struct {
 }
 
 // podName must match the names labenv-operator gives to lab pods and virtual
-// machines. The attempt ID
-// comes from an authorized session, which is what keeps users in their own lab.
+// machines. The attempt ID comes from an authorized session, which is what keeps users in
+// their own lab.
 func podName(s relaybase.Session) string {
 	return "a-" + s.AttemptID + "-" + s.Asset
 }
