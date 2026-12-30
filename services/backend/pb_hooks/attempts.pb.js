@@ -1,4 +1,4 @@
-// ─── Before update: users may only change desired_state ─────────────────────
+// ─── Before update: users may only end an attempt ───────────────────────────
 onRecordUpdateRequest((e) => {
     // Superusers and attempt-controller may write any field.
     const isService = e.auth && e.auth.getString("svc_role") === "attempt-controller"
@@ -8,6 +8,10 @@ onRecordUpdateRequest((e) => {
         if (field !== "desired_state") {
             throw new ForbiddenError(field + " is read-only")
         }
+    }
+    // Starting an old attempt again would bypass the limit of one active attempt.
+    if (e.record.getString("desired_state") !== "decommissioned") {
+        throw new ForbiddenError("an attempt can only be decommissioned")
     }
     e.next()
 }, "attempts")
