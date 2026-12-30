@@ -235,3 +235,16 @@ def test_labs_sync_validate_lab_passes_with_valid_exercise(tmp_path):
     labs_sync.LABS_DIR = labs_dir
     ok = labs_sync.validate_lab(lab_file)
     assert ok is True
+
+
+@pytest.mark.parametrize("asset, error", [
+    ({"protocols": ["exec"]}, None),
+    ({"type": "vm", "memory": "1Gi", "protocols": ["console"]}, None),
+    ({"type": "pod"}, "neither container nor vm"),
+    ({"type": "vm", "memory": "1Gi", "protocols": ["exec"]}, "protocol 'exec'"),
+    ({"protocols": ["console"]}, "protocol 'console'"),
+    ({"type": "vm", "protocols": ["console"]}, "memory is required"),
+])
+def test_labs_sync_asset_type(asset, error):
+    errors = _load_labs_sync().asset_type_errors(asset)
+    assert (errors == []) if error is None else (error in errors[0])
