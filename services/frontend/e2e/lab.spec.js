@@ -71,12 +71,15 @@ test('a lab from start to finish', async ({ page }) => {
       Authorization: await page.evaluate(() => JSON.parse(localStorage.getItem('pocketbase_auth')).token),
     }
     const attempts = '/api/collections/attempts/records'
-    const { items } = await (await page.request.get(attempts, { headers })).json()
-    expect(items).toHaveLength(1)
-    const response = await page.request.patch(`${attempts}/${items[0].id}`, {
-      headers, data: { desired_state: 'provisioned' },
-    })
-    expect(response.status()).toBe(403)
+    // k3s refuses some connections for a moment while the pods of a lab come and go.
+    await expect(async () => {
+      const { items } = await (await page.request.get(attempts, { headers })).json()
+      expect(items).toHaveLength(1)
+      const response = await page.request.patch(`${attempts}/${items[0].id}`, {
+        headers, data: { desired_state: 'provisioned' },
+      })
+      expect(response.status()).toBe(403)
+    }).toPass({ timeout: 10_000 })
   })
 })
 
