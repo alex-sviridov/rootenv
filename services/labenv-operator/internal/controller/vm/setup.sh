@@ -7,8 +7,8 @@ if timeout -k 10 600 sh -ex /var/lib/rootenv/setup.sh > /var/log/rootenv-setup.l
   touch /var/lib/rootenv/ready
 else
   echo "setup failed with status $? (124 and 137: it took too long)" >> /var/log/rootenv-setup.log
-  # /dev/console may be a screen that the machine does not have.
-  # shellcheck disable=SC2013 # one line lists them all
+  # /dev/console may be a screen that the machine does not have. One line lists all consoles.
+  # shellcheck disable=SC2013
   for tty in $(cat /sys/class/tty/console/active); do
     cat /var/log/rootenv-setup.log > "/dev/$tty"
   done
