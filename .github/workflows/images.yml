@@ -1,13 +1,12 @@
 name: Images
 
 # Pull request: builds and scans all images of docker-bake.hcl.
-# master: also publishes them as `latest` and `sha-<commit>`.
-# Tag v*: publishes them under the name of the tag.
+# Tag v*: also publishes them under the name of the tag, and as `latest` unless it is a
+# pre-release such as v0.1.0-rc.1.
 # Every week: scans them again, new vulnerabilities are found in old code.
 # Builds use no cache, so that they always pick up security updates of system packages.
 on:
   push:
-    branches: [master]
     tags: ['v*']
   pull_request:
     branches: [master]
@@ -73,11 +72,10 @@ jobs:
       - name: Choose the tags
         id: tags
         run: |
-          if [ "$GITHUB_REF_TYPE" = tag ]; then
-            echo "tags=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
-          else
-            echo "tags=latest,sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
-          fi
+          case "$GITHUB_REF_NAME" in
+            *-*) echo "tags=$GITHUB_REF_NAME" ;;
+            *) echo "tags=$GITHUB_REF_NAME,latest" ;;
+          esac >> "$GITHUB_OUTPUT"
       - uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
         env:
           TAGS: ${{ steps.tags.outputs.tags }}
