@@ -16,6 +16,7 @@ spec:
     {{- $routes := list
       (dict "path" "/relay/exec/" "service" "relay-exec" "port" 8080)
       (dict "path" "/relay/console/" "service" "relay-exec" "port" 8080)
+      (dict "path" "/relay/ssh/" "service" "relay-exec" "port" 8080)
       (dict "path" "/relay/grade/" "service" "relay-grader" "port" 8080)
       (dict "path" "/api/" "service" "backend" "port" 8090) }}
     {{- if .Values.route.dashboard }}

@@ -1,0 +1,12 @@
+{{- if and .Values.labs.virtualMachines (not .Values.labs.sshKeySecret) }}
+{{- $old := (lookup "v1" "Secret" .Release.Namespace "rootenv-ssh-key").data | default dict }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: rootenv-ssh-key
+  labels:
+    app.kubernetes.io/part-of: rootenv
+type: kubernetes.io/ssh-auth
+data:
+  ssh-privatekey: {{ index $old "ssh-privatekey" | default (genPrivateKey "ed25519" | b64enc) }}
+{{- end }}

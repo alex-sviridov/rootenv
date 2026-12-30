@@ -54,7 +54,8 @@ const (
 )
 
 // Asset is a single server of the lab environment: a container or a virtual machine.
-// +kubebuilder:validation:XValidation:rule="!has(self.protocols) || self.protocols.all(p, (p == 'console') == (self.type == 'vm'))",message="a vm has only the console protocol, and a container does not have it"
+// +kubebuilder:validation:XValidation:rule="!has(self.protocols) || self.protocols.all(p, (p in ['console', 'ssh']) == (self.type == 'vm'))",message="a vm has only the protocols console and ssh, and a container has neither"
+// +kubebuilder:validation:XValidation:rule="!has(self.user) || self.type == 'vm'",message="only a vm has a user"
 type Asset struct {
 	// Name is a unique identifier for this asset within the lab environment. It is also the
 	// hostname under which the other assets of the environment reach it.
@@ -79,8 +80,12 @@ type Asset struct {
 	Disk string `json:"disk,omitempty"`
 	// Protocols is a list of protocols that should be enabled for this asset, e.g. ["exec", "http"].
 	// +kubebuilder:validation:MaxItems=5
-	// +kubebuilder:validation:items:Enum=exec;http;console
+	// +kubebuilder:validation:items:Enum=exec;http;console;ssh
 	Protocols []string `json:"protocols,omitempty"`
+	// User is who the terminals of a vm log in as, root by default. A user that the image does
+	// not have is created before setup runs.
+	// +kubebuilder:validation:Pattern=`^[a-z_][-a-z0-9_]{0,31}$`
+	User string `json:"user,omitempty"`
 	// Setup is an optional shell script that runs right after the asset starts: as the image's
 	// user in a container, as root in a vm. The terminal cannot be used until it succeeds; any
 	// failed command stops the asset.

@@ -19,7 +19,7 @@ The operator works in one namespace and has no cluster-wide permissions. `make m
 | `Ready` | all pods are ready |
 | `Failed` | a pod stopped, for example because its `setup` script failed, or the lab has an invalid or too high limit; the `Ready` condition tells which |
 
-A virtual machine is ready as soon as it runs. Its console shows the boot and gives a prompt after the `setup` script has succeeded; if the script fails, the machine turns itself off. See [ADR 0003](../../docs/adr/0003-virtual-machines-with-kubevirt.md).
+A virtual machine is ready as soon as it runs. Its console shows the boot and gives a prompt after the `setup` script has succeeded; if the script fails, the machine turns itself off. See [ADR 0003](../../docs/adr/0003-virtual-machines-with-kubevirt.md). A login over SSH before that ends with status 75, which relay-exec understands as "try again", see [ADR 0004](../../docs/adr/0004-ssh-to-virtual-machines.md).
 
 `status.passedExercises` belongs to relay-grader. The operator does not change it.
 
@@ -32,6 +32,7 @@ A virtual machine is ready as soon as it runs. Its console shows the boot and gi
 | `--max-lab-cpu` | `2` | CPU limit for all assets of one lab together |
 | `--max-lab-memory` | `4Gi` | memory limit for all assets of one lab together |
 | `--virtual-machines` | `false` | allow assets with `type: vm`; needs KubeVirt in the cluster |
+| `--ssh-key-file` | empty | private SSH key of relay-exec; its public part is allowed to log in to virtual machines, required for them |
 | `--metrics-bind-address` | `0` | address for plain HTTP metrics; `0` disables them |
 | `--health-probe-bind-address` | `:8081` | address for health probes |
 | `--leader-elect` | `false` | keep only one replica active |

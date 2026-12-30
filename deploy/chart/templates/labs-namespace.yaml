@@ -35,3 +35,27 @@ spec:
       ports:
         - {port: 53, protocol: UDP}
         - {port: 53, protocol: TCP}
+{{- if .Values.labs.virtualMachines }}
+---
+# relay-exec logs in to virtual machines. Nothing else outside an attempt reaches its servers.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: labs-ssh
+  namespace: {{ .Values.labs.namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      kubevirt.io: virt-launcher
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Release.Namespace }}
+          podSelector:
+            matchLabels:
+              app: relay-exec
+      ports:
+        - {port: 22, protocol: TCP}
+{{- end }}
