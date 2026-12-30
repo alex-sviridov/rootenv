@@ -18,6 +18,7 @@ export default mergeConfig(base, defineConfig({
       '/_/': 'http://backend:8090',
       '/relay/exec/': { target: 'http://relay-exec:8080', ws: true },
       '/relay/console/': { target: 'http://relay-exec:8080', ws: true },
+      '/relay/ssh/': { target: 'http://relay-exec:8080', ws: true },
       '/relay/grade/': { target: 'http://relay-grader:8080', ws: true },
     },
   },

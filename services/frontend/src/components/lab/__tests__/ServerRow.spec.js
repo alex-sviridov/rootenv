@@ -3,7 +3,7 @@ import { mount } from '@vue/test-utils'
 import ServerRow from '../ServerRow.vue'
 
 describe('ServerRow', () => {
-  it.each([['exec', 'exec'], ['console', 'tty']])('shows the protocol %s as the button %s', async (protocol, label) => {
+  it.each([['exec', 'exec'], ['ssh', 'ssh'], ['console', 'tty']])('shows the protocol %s as the button %s', async (protocol, label) => {
     const server = { name: 'server-0', state: 'provisioned', status: 'poweredon', protocols: [protocol] }
     const wrapper = mount(ServerRow, { props: { server } })
     const buttons = wrapper.findAll('button')

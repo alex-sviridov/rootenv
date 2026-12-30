@@ -6,6 +6,7 @@ test.skip(!process.env.VM, 'virtual machines are not enabled')
 
 const terminal = (page) => page.locator('.xterm-rows:visible')
 const consoleButton = (page, number) => page.getByRole('button', { name: 'tty', exact: true }).nth(number)
+const sshButton = (page) => page.getByRole('button', { name: 'ssh', exact: true })
 
 async function run(page, command) {
   await page.locator('.xterm:visible').click()
@@ -103,4 +104,54 @@ test('a lab about systemd services', async ({ page }) => {
   await openTask('Survive a Reboot')
   await run(page, 'systemctl enable report; clear; systemctl is-enabled report old-portal')
   await expect(passed).toHaveCount(1, { timeout: 60_000 })
+})
+
+test('a machine over SSH', async ({ page }) => {
+  test.setTimeout(20 * 60_000)
+  await startLab(page, '/labs/ex342/servicefail')
+
+  await test.step('waits for the machine and does not run what was typed meanwhile', async () => {
+    await sshButton(page).click({ timeout: 5 * 60_000 })
+    await expect(terminal(page)).toContainText('Waiting for the machine', { timeout: 60_000 })
+    await run(page, 'touch /root/typed-too-early')
+    await expect(terminal(page)).toContainText('[root@server-0 ~]#', { timeout: 10 * 60_000 })
+    await run(page, 'clear; ls /root/typed-too-early; echo TERM=$TERM')
+    await expect(terminal(page)).toContainText('No such file')
+    await expect(terminal(page)).toContainText('TERM=xterm-256color')
+  })
+
+  // stty prints "rows columns"
+  const size = async () => {
+    await run(page, 'clear; echo size=$(stty size | tr " " x).')
+    await expect(terminal(page)).toContainText(/size=\d+x\d+\./)
+    const [, rows, columns] = (await terminal(page).textContent()).match(/size=(\d+)x(\d+)\./)
+    return { rows: Number(rows), columns: Number(columns) }
+  }
+
+  await test.step('the terminal has the size of the panel', async () => {
+    const before = await size()
+    expect(before.rows).toBe(await terminal(page).locator('> div').count())
+    await page.setViewportSize({ width: 1700, height: 1000 })
+    await expect.poll(async () => (await size()).columns).toBeGreaterThan(before.columns)
+  })
+
+  await test.step('a second tab is a second shell', async () => {
+    await sshButton(page).click()
+    await expect(terminal(page)).toContainText('[root@server-0 ~]#', { timeout: 60_000 })
+    await expect(page.locator('button[draggable=true]')).toHaveCount(2)
+  })
+
+  await test.step('comes back after a reboot', async () => {
+    await run(page, 'reboot')
+    await expect(terminal(page)).toContainText('Waiting for the machine', { timeout: 2 * 60_000 })
+    await run(page, '') // dropped
+    await expect(terminal(page)).toContainText(/Waiting for the machine[^]*\[root@server-0 ~\]#/, { timeout: 10 * 60_000 })
+    await run(page, 'clear; uptime -p')
+    await expect(terminal(page)).toContainText('up ')
+  })
+
+  await test.step('exit ends the session', async () => {
+    await run(page, 'exit')
+    await expect(terminal(page)).toContainText('Disconnected (code 1000)')
+  })
 })
