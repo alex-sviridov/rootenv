@@ -240,6 +240,10 @@ def test_labs_sync_validate_lab_passes_with_valid_exercise(tmp_path):
 @pytest.mark.parametrize("asset, error", [
     ({"protocols": ["exec"]}, None),
     ({"type": "vm", "memory": "1Gi", "protocols": ["console"]}, None),
+    ({"type": "vm", "memory": "1Gi", "protocols": ["ssh", "console"], "user": "student"}, None),
+    ({"type": "vm", "memory": "1Gi", "protocols": ["ssh"], "user": "Bad User"}, "not a valid user name"),
+    ({"protocols": ["exec"], "user": "student"}, "only for a vm"),
+    ({"protocols": ["ssh"]}, "protocol 'ssh'"),
     ({"type": "pod"}, "neither container nor vm"),
     ({"type": "vm", "memory": "1Gi", "protocols": ["exec"]}, "protocol 'exec'"),
     ({"protocols": ["console"]}, "protocol 'console'"),

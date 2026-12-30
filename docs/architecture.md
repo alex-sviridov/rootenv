@@ -10,7 +10,7 @@ Rootenv is a web platform for interactive Linux learning. Users browse labs, sta
 | backend | PocketBase | Users, lab catalog, attempt records |
 | attempt-controller | Go | Creates a `LabEnvironment` for each attempt and copies its status back to the backend |
 | labenv-operator | Go (controller-runtime) | Creates the pods or virtual machines, Service and NetworkPolicy of each `LabEnvironment` |
-| relay-exec | Go | Browser terminal: checks access and runs a shell in the lab pod, or opens the console of a virtual machine, through the Kubernetes API |
+| relay-exec | Go | Browser terminal: checks access and runs a shell in the lab pod, or opens the console of a virtual machine, through the Kubernetes API. Also connects to virtual machines over SSH |
 | relay-grader | Go | Finds completed tasks in the terminal output |
 
 The platform runs in the `rootenv-infra` namespace. `LabEnvironment` objects and lab pods live in `rootenv-labs`. The reasons are in [ADR 0002](adr/0002-two-namespaces-and-shared-relay.md).
@@ -46,7 +46,7 @@ graph TD
 2. relay-exec checks with the backend that the session is valid and that the attempt belongs to the user.
 3. relay-exec starts a shell in the pod `a-<attempt>-<asset>`.
 
-For a virtual machine the URL starts with `/relay/console/`, and relay-exec connects to its serial console through KubeVirt. The reasons are in [ADR 0003](adr/0003-virtual-machines-with-kubevirt.md).
+For a virtual machine the URL starts with `/relay/console/`, and relay-exec connects to its serial console through KubeVirt. The reasons are in [ADR 0003](adr/0003-virtual-machines-with-kubevirt.md). With `/relay/ssh/` it logs in to the machine over SSH, see [ADR 0004](adr/0004-ssh-to-virtual-machines.md).
 
 **Stop a lab**
 1. The user stops the attempt, or its time runs out.
@@ -55,10 +55,11 @@ For a virtual machine the URL starts with `/relay/console/`, and relay-exec conn
 ## Security Boundaries
 
 - Services have Roles in single namespaces and no ClusterRoles. An administrator is needed only to install the CRD and the namespaces.
-- Pods of one attempt can reach each other and nothing else. DNS is allowed for the whole namespace by the deployment.
+- Pods of one attempt can reach each other and nothing else. From outside only relay-exec can connect to them, to port 22 of virtual machines. DNS is allowed for the whole namespace by the deployment.
 - Lab pods have no Kubernetes token, and root in a lab is an unprivileged user on the node.
 - Virtual machines run in pods that are not root and follow the same network rules.
-- relay-exec can run commands in every lab pod and use every console, so it is the most sensitive service.
+- relay-exec can run commands in every lab pod use every console and log in to every virtual machine, so it is the most sensitive service.
+- The private SSH key is known only to relay-exec and labenv-operator. Machines get the public part.
 - The `environment` field of a lab is never sent to the frontend.
 
 ## Deployment

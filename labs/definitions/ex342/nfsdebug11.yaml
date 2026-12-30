@@ -152,6 +152,7 @@ environment:
       memory: 1536Mi
       disk: 5Gi
       protocols:
+        - ssh
         - console
       setup: |
         systemctl enable --now firewalld
@@ -162,4 +163,5 @@ environment:
       memory: 1536Mi
       disk: 5Gi
       protocols:
+        - ssh
         - console

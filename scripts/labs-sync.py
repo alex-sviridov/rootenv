@@ -57,6 +57,10 @@ def validate_folder(path: Path) -> bool:
     return not errors
 
 
+VM_PROTOCOLS = ("console", "ssh")
+_USER_RE = re.compile(r'[a-z_][-a-z0-9_]{0,31}')
+
+
 def asset_type_errors(asset: dict) -> list[str]:
     """Checks what LabEnvironment would refuse only when a user starts the lab."""
     kind = asset.get("type", "container")
@@ -65,10 +69,15 @@ def asset_type_errors(asset: dict) -> list[str]:
     errors = [
         f": protocol '{protocol}' does not work with type {kind}"
         for protocol in asset.get("protocols") or []
-        if (protocol == "console") != (kind == "vm")
+        if (protocol in VM_PROTOCOLS) != (kind == "vm")
     ]
     if kind == "vm" and not asset.get("memory"):
         errors.append(".memory is required for a vm")
+    if "user" in asset:
+        if kind != "vm":
+            errors.append(".user works only for a vm")
+        elif not _USER_RE.fullmatch(str(asset["user"])):
+            errors.append(f".user '{asset['user']}' is not a valid user name")
     return errors
 
 
