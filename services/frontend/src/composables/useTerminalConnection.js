@@ -6,10 +6,13 @@ import '@xterm/xterm/css/xterm.css'
 import { openRelay } from '@/lib/relay'
 
 const SCROLLBACK_LINES = 10000
+const FONT_SIZE = 12
+const CONSOLE_FONT_SIZE = { min: 10, max: 20 }
 
 // `protocol` is "exec", a shell in a container, or "console", the serial console of a
 // virtual machine. A serial console cannot be told the window size, so the terminal keeps
-// xterm's default of 80x24, which is also what programs in the machine assume.
+// xterm's default of 80x24, which is also what programs in the machine assume, and the font
+// grows or shrinks to fill the panel instead.
 export function useTerminalConnection(attemptId, assetName, protocol) {
   const isConsole = protocol === 'console'
   const terminal = new Terminal({
@@ -17,7 +20,7 @@ export function useTerminalConnection(attemptId, assetName, protocol) {
     cursorBlink: true,
     cursorStyle: 'block',
     fontFamily: 'monospace',
-    fontSize: 12,
+    fontSize: FONT_SIZE,
     theme: {
       background: '#0f172a',
       foreground: '#cbd5e1',
@@ -32,8 +35,17 @@ export function useTerminalConnection(attemptId, assetName, protocol) {
   let ws = null
   let isUnmounting = false
 
+  function fitFont() {
+    const size = fitAddon.proposeDimensions() // what would fit with the current font
+    if (!size?.cols || !size.rows) return // the tab is hidden
+    const scale = Math.min(size.cols / terminal.cols, size.rows / terminal.rows)
+    const fontSize = Math.floor(terminal.options.fontSize * scale)
+    terminal.options.fontSize = Math.min(Math.max(fontSize, CONSOLE_FONT_SIZE.min), CONSOLE_FONT_SIZE.max)
+  }
+
   const fit = () => {
-    if (!isConsole) fitAddon.fit()
+    if (isConsole) fitFont()
+    else fitAddon.fit()
   }
 
   function connect() {
