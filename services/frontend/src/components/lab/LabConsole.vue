@@ -1,8 +1,7 @@
 <script setup>
 import { ref } from 'vue'
 import TerminalPanel from '@/components/lab/TerminalPanel.vue'
-
-const terminalProtocols = ['exec', 'console']
+import { protocolConfig } from '@/config/protocols'
 
 defineProps({
   tabs: { type: Array, required: true },
@@ -65,6 +64,11 @@ function onDragEnd() {
       >
         <span class="truncate max-w-24">{{ tab.label }}</span>
         <span
+          v-if="tab.type === 'console'"
+          class="px-1 rounded"
+          :class="protocolConfig.console.cls"
+        >{{ protocolConfig.console.label }}</span>
+        <span
           class="text-slate-600 hover:text-slate-300 transition-colors leading-none cursor-pointer"
           @click.stop="emit('close-tab', tab.id)"
         >×</span>
@@ -76,7 +80,7 @@ function onDragEnd() {
       <template v-if="tabs.length">
         <template v-for="tab in tabs" :key="tab.id">
           <TerminalPanel
-            v-if="terminalProtocols.includes(tab.type)"
+            v-if="protocolConfig[tab.type]"
             v-show="tab.id === activeTabId"
             :asset-name="tab.serverId"
             :attempt-id="attemptId"

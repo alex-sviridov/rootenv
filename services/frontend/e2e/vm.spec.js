@@ -5,7 +5,7 @@ import { test, expect } from '@playwright/test'
 test.skip(!process.env.VM, 'virtual machines are not enabled')
 
 const terminal = (page) => page.locator('.xterm-rows:visible')
-const consoleButton = (page, number) => page.getByRole('button', { name: 'console', exact: true }).nth(number)
+const consoleButton = (page, number) => page.getByRole('button', { name: 'tty', exact: true }).nth(number)
 
 async function run(page, command) {
   await page.locator('.xterm:visible').click()

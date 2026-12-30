@@ -5,6 +5,7 @@ import {
   ClockIcon,
   BoltSlashIcon,
 } from '@/config/labStates'
+import { protocolConfig } from '@/config/protocols'
 
 defineProps({
   server: { type: Object, required: true },
@@ -33,11 +34,12 @@ const visibleProtocols = (server) =>
             v-for="protocol in visibleProtocols(server)"
             :key="protocol"
             class="text-xs font-medium px-1.5 py-0.5 rounded transition-colors"
-            :class="['exec', 'console'].includes(protocol)
-              ? 'bg-yellow-500/15 text-yellow-400 hover:bg-yellow-500/25'
+            :class="protocolConfig[protocol]
+              ? [protocolConfig[protocol].cls, protocolConfig[protocol].hoverCls]
               : 'bg-slate-700 text-slate-300 hover:bg-slate-600'"
+            :title="protocolConfig[protocol]?.title"
             @click="$emit('open-tab', { server, protocol })"
-          >{{ protocol }}</button>
+          >{{ protocolConfig[protocol]?.label ?? protocol }}</button>
         <div class="flex items-center gap-1 shrink-0">
           <component
             :is="serverStatusConfig[server.status]?.icon ?? BoltSlashIcon"
