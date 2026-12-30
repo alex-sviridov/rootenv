@@ -2,6 +2,7 @@ node_modules
 dist
 .eslintcache
 test-results
+e2e
 Dockerfile*
 .dockerignore
 Makefile

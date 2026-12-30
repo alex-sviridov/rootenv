@@ -83,6 +83,13 @@ More in [docs/architecture.md](docs/architecture.md); the reasons behind the mai
 
 `make dev` keeps running and applies your changes: the web interface updates at once, other services are rebuilt.
 
+| Command | What it tests |
+|---|---|
+| `make e2e` | The whole site in a real browser; needs a running `make dev` and Node.js |
+| `make labs-test` | Labs and their machine images |
+
+Each service has its own unit tests in its folder.
+
 The PocketBase dashboard is at https://localhost:8443/_/. The login is `admin@rootenv.local`, and this command prints the password:
 
 ```bash

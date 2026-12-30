@@ -1,0 +1,113 @@
+import { test, expect } from '@playwright/test'
+
+const PASSWORD = 'password123'
+const LAB = '/labs/deeplinux/deepssh'
+
+const provision = (page) => page.getByRole('button', { name: 'Provision Lab' })
+const decommission = (page) => page.getByRole('button', { name: 'Decommission' })
+const terminal = (page) => page.locator('.xterm-rows')
+const activeLab = (page) => page.getByRole('banner').getByRole('link', { name: 'SSH' })
+const newEmail = () => `e2e-${Date.now()}-${Math.floor(Math.random() * 1e6)}@test.local`
+
+async function register(page, email) {
+  await page.goto('/login')
+  await page.getByRole('button', { name: 'Register' }).click()
+  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('Password', { exact: true }).fill(PASSWORD)
+  await page.getByLabel('Confirm password').fill(PASSWORD)
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await expect(page).toHaveURL('/')
+}
+
+async function startLab(page) {
+  await provision(page).click()
+  await expect(page.getByText('Running')).toBeVisible({ timeout: 60_000 })
+}
+
+async function openTerminal(page) {
+  await page.getByRole('button', { name: 'exec', exact: true }).first().click()
+  await expect(terminal(page)).toContainText('#')
+  await page.locator('.xterm').click()
+}
+
+let pageErrors
+test.beforeEach(({ page }) => {
+  pageErrors = []
+  page.on('pageerror', (error) => pageErrors.push(error.message))
+})
+test.afterEach(() => expect(pageErrors).toEqual([]))
+
+test('a lab from start to finish', async ({ page }) => {
+  await register(page, newEmail())
+  await page.getByRole('link', { name: 'Deep Linux' }).click()
+  await page.locator(`a[href="${LAB}"]`).click()
+  await startLab(page)
+
+  // The panels scroll, the page does not: the terminal and the header stay in view.
+  expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBe(0)
+
+  const exercise = page.locator('.exercise-card.passed')
+  await expect(exercise).toHaveCount(0)
+  await openTerminal(page)
+  await page.keyboard.type('ssh -o StrictHostKeyChecking=accept-new root@bastion hostname; ssh root@bastion echo OK\n')
+  await expect(exercise).toHaveCount(1)
+
+  await test.step('leave the lab and come back through the menu', async () => {
+    await page.getByRole('link', { name: 'Rootenv' }).click()
+    await expect(page).toHaveURL('/')
+    await page.getByRole('button', { name: 'Account menu' }).click()
+    await activeLab(page).click()
+    await expect(page).toHaveURL(LAB)
+    await expect(exercise).toHaveCount(1)
+  })
+
+  await decommission(page).click()
+  await expect(provision(page)).toBeVisible({ timeout: 30_000 })
+})
+
+test('signing out leaves nothing behind', async ({ page, context }) => {
+  const email = newEmail()
+  await register(page, email)
+  await page.goto(LAB)
+  await startLab(page)
+  await openTerminal(page)
+
+  await page.getByRole('button', { name: 'Account menu' }).click()
+  await page.getByRole('button', { name: 'Sign out' }).click()
+  await expect(page).toHaveURL('/login')
+  expect((await context.cookies()).filter((cookie) => cookie.name === 'pb_auth')).toEqual([])
+
+  await register(page, newEmail())
+  await page.getByRole('button', { name: 'Account menu' }).click()
+  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible()
+  await expect(activeLab(page)).toBeHidden()
+  await page.getByRole('button', { name: 'Sign out' }).click()
+  await expect(page).toHaveURL('/login')
+
+  await test.step('the first user finds the running lab after signing in', async () => {
+    await page.getByLabel('Email').fill(email)
+    await page.getByLabel('Password').fill(PASSWORD)
+    await page.locator('form').getByRole('button', { name: 'Sign in' }).click()
+    await page.getByRole('button', { name: 'Account menu' }).click()
+    await activeLab(page).click()
+    await decommission(page).click()
+    await expect(provision(page)).toBeVisible({ timeout: 30_000 })
+  })
+})
+
+test('the width of the console is kept', async ({ page }) => {
+  await register(page, newEmail())
+  await page.goto(LAB)
+  const divider = page.getByRole('separator')
+  const start = await divider.boundingBox()
+
+  await page.mouse.move(start.x + 2, 300)
+  await page.mouse.down()
+  await page.mouse.move(start.x - 150, 300)
+  await page.mouse.up()
+  const moved = await divider.boundingBox()
+  expect(moved.x).toBeLessThan(start.x - 100)
+
+  await page.reload()
+  await expect.poll(async () => (await divider.boundingBox())?.x).toBeCloseTo(moved.x, -1)
+})
