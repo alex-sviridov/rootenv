@@ -1,16 +1,24 @@
+# Local development, see `make dev`. Skaffold loads the images into k3d without a registry.
 apiVersion: skaffold/v4beta14
 kind: Config
 metadata:
   name: rootenv
 build:
   local:
-    push: true
+    push: false
     useDockerCLI: true
     useBuildkit: true
   artifacts:
-    # The local profile removes this entry by its position.
-    - image: frontend
+    # Takes the place of the frontend and the Gateway.
+    - image: frontend-dev
       context: services/frontend
+      docker:
+        dockerfile: Dockerfile.dev
+      sync:
+        manual:
+          - {src: "src/**", dest: .}
+          - {src: "public/**", dest: .}
+          - {src: index.html, dest: .}
     - image: backend
       context: services/backend
     - image: labenv-operator
@@ -31,41 +39,29 @@ build:
         dockerfile: scripts/Dockerfile
     - image: ubuntu-sshd
       context: labs/images/ubuntu-sshd
+manifests:
+  rawYaml: [deploy/dev/frontend.yaml]
 deploy:
+  kubeContext: k3d-rootenv
+  kubectl: {}
   helm:
     releases:
       - name: rootenv
         chartPath: deploy/chart
         namespace: rootenv-infra
         createNamespace: true
-        # Settings of your cluster, see deploy/chart/README.md
-        valuesFiles: [deploy/values.yaml]
         setValues:
           image.pullPolicy: IfNotPresent
+          frontend.replicas: 0
+          relay.replicas: 1
+          relay.drainSeconds: 5
         setValueTemplates:
           images.backend: "{{.IMAGE_FULLY_QUALIFIED_backend}}"
-          images.frontend: "{{.IMAGE_FULLY_QUALIFIED_frontend}}"
           images.labenv-operator: "{{.IMAGE_FULLY_QUALIFIED_labenv_operator}}"
           images.attempt-controller: "{{.IMAGE_FULLY_QUALIFIED_attempt_controller}}"
           images.relay-exec: "{{.IMAGE_FULLY_QUALIFIED_relay_exec}}"
           images.relay-grader: "{{.IMAGE_FULLY_QUALIFIED_relay_grader}}"
           images.labs-sync: "{{.IMAGE_FULLY_QUALIFIED_labs_sync}}"
           labs.images.ubuntu-sshd: "{{.IMAGE_FULLY_QUALIFIED_ubuntu_sshd}}"
-
-profiles:
-  # k3d cluster from `make cluster`. Skaffold loads the images into it without a registry.
-  # The frontend is served by Vite.
-  - name: local
-    patches:
-      - {op: replace, path: /build/local/push, value: false}
-      - {op: remove, path: /build/artifacts/0}
-      - {op: remove, path: /deploy/helm/releases/0/setValueTemplates/images.frontend}
-      - {op: remove, path: /deploy/helm/releases/0/valuesFiles}
-      - {op: add, path: /deploy/kubeContext, value: k3d-rootenv}
-      - {op: add, path: /deploy/helm/releases/0/setValues/frontend.replicas, value: 0}
-      - {op: add, path: /deploy/helm/releases/0/setValues/relay.replicas, value: 1}
-      - {op: add, path: /deploy/helm/releases/0/setValues/relay.drainSeconds, value: 5}
-    portForward:
-      - {resourceType: service, resourceName: backend, namespace: rootenv-infra, port: 8090, localPort: 8090}
-      - {resourceType: service, resourceName: relay-exec, namespace: rootenv-infra, port: 8080, localPort: 8091}
-      - {resourceType: service, resourceName: relay-grader, namespace: rootenv-infra, port: 8080, localPort: 8092}
+portForward:
+  - {resourceType: service, resourceName: frontend-dev, namespace: rootenv-infra, port: 8443, localPort: 8443}

@@ -15,17 +15,17 @@ A user picks a lab and gets a small set of Linux machines in seconds. The instru
 
 ## Try it on your computer
 
-You need Docker, [k3d](https://k3d.io), [Skaffold](https://skaffold.dev), `kubectl`, `helm`, Node.js and `make`.
+You need Docker, [k3d](https://k3d.io), [Skaffold](https://skaffold.dev), `kubectl`, `helm` and `make`.
 
 ```bash
-make cluster     # once: creates a small Kubernetes cluster in Docker
-make dev         # builds and installs rootenv, and updates it when you change the code
-make frontend    # in a second terminal
+make dev
 ```
 
-Open http://localhost:5173 and register. The first build takes several minutes.
+This creates a small Kubernetes cluster in Docker, builds rootenv and installs it. The first run takes several minutes.
 
-`make cluster-delete` removes everything, including the database.
+Open https://localhost:8443 and register. The browser warns about the certificate, because it is self-signed: accept it.
+
+`make dev-delete` removes everything, including the database.
 
 ## Install into a cluster
 
@@ -81,15 +81,15 @@ More in [docs/architecture.md](docs/architecture.md); the reasons behind the mai
 
 ## Development
 
-`make dev` is all you need for daily work. The PocketBase dashboard is at http://localhost:5173/_/. The login is `admin@rootenv.local`, and this command prints the password:
+`make dev` keeps running and applies your changes: the web interface updates at once, other services are rebuilt.
+
+The PocketBase dashboard is at https://localhost:8443/_/. The login is `admin@rootenv.local`, and this command prints the password:
 
 ```bash
 kubectl --context k3d-rootenv -n rootenv-infra get secret rootenv-credentials -o jsonpath='{.data.admin-password}' | base64 -d
 ```
 
 Use k3d, not kind: kind cannot run the user namespaces that isolate labs.
-
-To run your code in a remote cluster, fill in `.env` (copy it from `.env.default`) and `deploy/values.yaml`, log in to your registry and run `make sandbox`. It builds and pushes the images and installs them.
 
 | Folder | Contents |
 |---|---|
