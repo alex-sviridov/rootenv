@@ -57,7 +57,7 @@ A serial console is a cable, not a session. This has two consequences:
 - **One viewer.** KubeVirt closes the first connection when a second one opens. The frontend allows one console tab per server and does not reconnect by itself, or two windows would keep disconnecting each other.
 - **Fixed size.** The console has no resize message. The frontend shows 80×24, which programs in the guest assume anyway. The font grows or shrinks to fill the panel, and a line below the console explains the fixed size. Asking the terminal for its size from the shell prompt was tried and swallowed typed input.
 
-SSH will remove both limits later as one more protocol. Nothing here has to change for it.
+SSH has neither limit, see [ADR 0004](0004-ssh-to-virtual-machines.md).
 
 ### Isolation
 
