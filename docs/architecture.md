@@ -9,8 +9,8 @@ Rootenv is a web platform for interactive Linux learning. Users browse labs, sta
 | frontend | Vue.js | Lab catalog, terminal, lab content |
 | backend | PocketBase | Users, lab catalog, attempt records |
 | attempt-controller | Go | Creates a `LabEnvironment` for each attempt and copies its status back to the backend |
-| labenv-operator | Go (controller-runtime) | Creates the pods, Service and NetworkPolicy of each `LabEnvironment` |
-| relay-exec | Go | Browser terminal: checks access and runs a shell in the lab pod through the Kubernetes API |
+| labenv-operator | Go (controller-runtime) | Creates the pods or virtual machines, Service and NetworkPolicy of each `LabEnvironment` |
+| relay-exec | Go | Browser terminal: checks access and runs a shell in the lab pod, or opens the console of a virtual machine, through the Kubernetes API |
 | relay-grader | Go | Finds completed tasks in the terminal output |
 
 The platform runs in the `rootenv-infra` namespace. `LabEnvironment` objects and lab pods live in `rootenv-labs`. The reasons are in [ADR 0002](adr/0002-two-namespaces-and-shared-relay.md).
@@ -38,13 +38,15 @@ graph TD
 **Start a lab**
 1. The frontend creates an attempt in the backend.
 2. attempt-controller creates a `LabEnvironment` with the attempt's ID as its name.
-3. labenv-operator creates a NetworkPolicy, a headless Service and one pod per asset. If the namespace quota is full, it reports `NoCapacity` and tries again.
+3. labenv-operator creates a NetworkPolicy, a headless Service and one pod or virtual machine per asset. If the namespace quota is full, it reports `NoCapacity` and tries again.
 4. attempt-controller copies the status to the attempt record, and the frontend shows it.
 
 **Connect to a terminal**
 1. The frontend opens a WebSocket to `/relay/exec/<attempt>/<asset>/`. The session token is in a cookie.
 2. relay-exec checks with the backend that the session is valid and that the attempt belongs to the user.
 3. relay-exec starts a shell in the pod `a-<attempt>-<asset>`.
+
+For a virtual machine the URL starts with `/relay/console/`, and relay-exec connects to its serial console through KubeVirt. The reasons are in [ADR 0003](adr/0003-virtual-machines-with-kubevirt.md).
 
 **Stop a lab**
 1. The user stops the attempt, or its time runs out.
@@ -55,7 +57,8 @@ graph TD
 - Services have Roles in single namespaces and no ClusterRoles. An administrator is needed only to install the CRD and the namespaces.
 - Pods of one attempt can reach each other and nothing else. DNS is allowed for the whole namespace by the deployment.
 - Lab pods have no Kubernetes token, and root in a lab is an unprivileged user on the node.
-- relay-exec can run commands in every lab pod, so it is the most sensitive service.
+- Virtual machines run in pods that are not root and follow the same network rules.
+- relay-exec can run commands in every lab pod and use every console, so it is the most sensitive service.
 - The `environment` field of a lab is never sent to the frontend.
 
 ## Deployment

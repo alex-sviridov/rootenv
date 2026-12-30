@@ -8,6 +8,7 @@ A user picks a lab and gets a small set of Linux machines in seconds. The instru
 
 - **Nothing to set up for users:** a browser is enough.
 - **Isolated:** a lab cannot reach other labs, the platform or the internet, and root in a lab is not root on the node.
+- **Containers or real machines:** a lab can use virtual machines when it needs systemd, SELinux or a reboot.
 - **Your own content:** a lab is one YAML file with the instructions and the list of machines.
 - **Self-hosted:** the data stays in your cluster.
 
@@ -24,6 +25,8 @@ make dev
 This creates a small Kubernetes cluster in Docker, builds rootenv and installs it. The first run takes several minutes.
 
 Open https://localhost:8443 and register. The browser warns about the certificate, because it is self-signed: accept it.
+
+Labs with virtual machines need `make dev VM=1`, which also installs [KubeVirt](https://kubevirt.io). Give Docker at least 8 GB of memory. The machines are slow, because they are emulated. Run `make dev-delete` first if you have a cluster from an older version of rootenv.
 
 `make dev-delete` removes everything, including the database.
 
@@ -47,6 +50,8 @@ You need Kubernetes 1.33 or newer and a Gateway (Gateway API) that serves your d
    helm upgrade --install rootenv deploy/chart -n rootenv-infra --create-namespace -f deploy/values.yaml
    ```
 
+Labs with virtual machines also need KubeVirt in the cluster; the lab `ex342/nfsdebug11` is one of them.
+
 The [chart's README](deploy/chart/README.md) has the full requirements, upgrades, passwords and removal.
 
 ## Add your own lab
@@ -65,7 +70,7 @@ flowchart LR
     backend -->|started labs| attempt-controller
     attempt-controller --> labenv-operator
     labenv-operator -->|creates| lab[Lab machines]
-    relay-exec -->|shell| lab
+    relay-exec -->|shell or console| lab
 ```
 
 | Service | What it does |
@@ -85,7 +90,7 @@ More in [docs/architecture.md](docs/architecture.md); the reasons behind the mai
 
 | Command | What it tests |
 |---|---|
-| `make e2e` | The whole site in a real browser; needs a running `make dev` and Node.js |
+| `make e2e` | The whole site in a real browser; needs a running `make dev` and Node.js. `make e2e VM=1` includes a lab with virtual machines |
 | `make labs-test` | Labs and their machine images |
 
 Each service has its own unit tests in its folder.
@@ -108,7 +113,7 @@ Use k3d, not kind: kind cannot run the user namespaces that isolate labs.
 
 ## Plans
 
-- Labs in virtual machines with Kata Containers
+- SSH to virtual machines, for a terminal of any size
 - More labs for certification exams
 - Monitoring with Prometheus and Grafana
 - Backups and disaster recovery in AWS

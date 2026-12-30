@@ -40,6 +40,7 @@ environment:
   duration: 90
   assets:
     - name: server-0
+      type: container   # or vm, with protocols: [console]
       image: ubuntu
       cpu: 100m
       memory: 128Mi
