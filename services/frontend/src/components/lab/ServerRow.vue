@@ -33,7 +33,7 @@ const visibleProtocols = (server) =>
             v-for="protocol in visibleProtocols(server)"
             :key="protocol"
             class="text-xs font-medium px-1.5 py-0.5 rounded transition-colors"
-            :class="protocol === 'exec'
+            :class="['exec', 'console'].includes(protocol)
               ? 'bg-yellow-500/15 text-yellow-400 hover:bg-yellow-500/25'
               : 'bg-slate-700 text-slate-300 hover:bg-slate-600'"
             @click="$emit('open-tab', { server, protocol })"

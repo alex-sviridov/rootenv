@@ -1,14 +1,15 @@
 <script setup>
 import { ref, onMounted, onUnmounted } from 'vue'
-import { useExecRelayConnection } from '@/composables/useExecRelayConnection'
+import { useTerminalConnection } from '@/composables/useTerminalConnection'
 
 const props = defineProps({
   assetName: { type: String, required: true },
   attemptId: { type: String, required: true },
+  protocol: { type: String, required: true },
 })
 
 const termEl = ref(null)
-const { terminal, fitAddon } = useExecRelayConnection(props.attemptId, props.assetName)
+const { terminal, fit } = useTerminalConnection(props.attemptId, props.assetName, props.protocol)
 const showAltWHint = ref(false)
 let resizeObserver = null
 let terminalFocused = false
@@ -60,9 +61,9 @@ onMounted(() => {
   if (!termEl.value) return
 
   terminal.open(termEl.value)
-  fitAddon.fit()
+  fit()
 
-  resizeObserver = new ResizeObserver(() => fitAddon.fit())
+  resizeObserver = new ResizeObserver(fit)
   resizeObserver.observe(termEl.value)
 
   terminal.textarea?.addEventListener('focus', () => { terminalFocused = true })
@@ -89,7 +90,7 @@ onUnmounted(() => {
 
 <template>
   <div class="relative w-full h-full">
-    <div ref="termEl" class="w-full h-full" />
+    <div ref="termEl" class="w-full h-full overflow-auto" />
     <div
       v-if="showAltWHint"
       class="absolute bottom-4 right-4 flex items-center gap-3 bg-slate-700 text-slate-100 text-sm px-4 py-2 rounded shadow-lg z-50"

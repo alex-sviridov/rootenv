@@ -18,6 +18,12 @@ export function useTerminalTabs() {
   }
 
   function openTab(server, protocol) {
+    // A virtual machine has one console: a second tab would disconnect the first.
+    const open = tabs.value.find(t => t.serverId === server.name && t.type === 'console')
+    if (protocol === 'console' && open) {
+      activeTabId.value = open.id
+      return
+    }
     if (tabs.value.length >= MAX_TABS) {
       limitError.value = `Maximum of ${MAX_TABS} terminal connections reached. Close a tab to open a new one.`
       return
