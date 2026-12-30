@@ -3,6 +3,7 @@ name: Images
 # Pull request: builds and scans all images of docker-bake.hcl.
 # master: also publishes them as `latest` and `sha-<commit>`.
 # Tag v*: publishes them under the name of the tag.
+# Every week: scans them again, new vulnerabilities are found in old code.
 # Builds use no cache, so that they always pick up security updates of system packages.
 on:
   push:
@@ -10,7 +11,9 @@ on:
     tags: ['v*']
   pull_request:
     branches: [master]
-    paths: [ 'services/**', 'labs/**', 'scripts/**', 'docker-bake.hcl', '.github/workflows/images.yml' ]
+    paths: [ 'services/**', 'labs/**', 'scripts/**', 'docker-bake.hcl', '.trivyignore.yaml', '.github/workflows/images.yml' ]
+  schedule:
+    - cron: '0 6 * * 1'
 
 # Never cancels a run that may be publishing.
 concurrency:
@@ -36,14 +39,13 @@ jobs:
       - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
           version: v0.77.0
-      - name: Scan the system packages of the images
-        # govulncheck covers our Go code. Libraries inside the PocketBase binary are up to its authors.
+      - name: Scan system packages, libraries and binaries
         shell: bash
         run: |
           images=$(TAGS=scan docker buildx bake --print | jq -r '.target[].tags[]')
           failed=0
           for image in $images; do
-            trivy image --scanners vuln --pkg-types os --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 "$image" || failed=1
+            trivy image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --ignorefile .trivyignore.yaml --exit-code 1 "$image" || failed=1
           done
           exit $failed
 
