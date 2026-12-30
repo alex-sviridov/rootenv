@@ -48,7 +48,7 @@ func TestConsole_connects_input_and_output(t *testing.T) {
 	go func() { _, _ = typed.Write([]byte("exit\r")) }()
 	var stdout bytes.Buffer
 	c := &Console{host: srv.URL + "/", client: srv.Client()}
-	if err := c.Exec(ctx, "ns", "a-x1-server-0", stdin, &stdout, nil, nil); err != nil {
+	if err := c.Exec(ctx, Target{Namespace: "ns", AttemptID: "x1", Asset: "server-0"}, stdin, &stdout, nil, nil); err != nil {
 		t.Errorf("a console closed by KubeVirt is not an error, got %v", err)
 	}
 	if got, want := <-path, "/apis/subresources.kubevirt.io/v1/namespaces/ns/virtualmachineinstances/a-x1-server-0/console"; got != want {
@@ -68,7 +68,7 @@ func TestConsole_reports_a_machine_that_is_not_running(t *testing.T) {
 	}))
 	defer srv.Close()
 	c := &Console{host: srv.URL, client: srv.Client()}
-	if err := c.Exec(context.Background(), "ns", "vm", bytes.NewReader(nil), io.Discard, nil, nil); err == nil {
+	if err := c.Exec(context.Background(), Target{}, bytes.NewReader(nil), io.Discard, nil, nil); err == nil {
 		t.Error("expected an error")
 	}
 }

@@ -53,10 +53,10 @@ func NewKubeExecer() (*KubeExecer, error) {
 	return &KubeExecer{config: cfg}, nil
 }
 
-func (k *KubeExecer) Exec(ctx context.Context, namespace, podName string, stdin io.Reader, stdout, stderr io.Writer, resize <-chan remotecommand.TerminalSize) error {
+func (k *KubeExecer) Exec(ctx context.Context, target Target, stdin io.Reader, stdout, stderr io.Writer, resize <-chan remotecommand.TerminalSize) error {
 	// An SPDY transport keeps its connection in a field. Sharing one would let simultaneous
 	// sessions end up in each other's terminals.
-	exec, err := remotecommand.NewSPDYExecutor(k.config, "POST", podExecURL(k.config.Host, namespace, podName))
+	exec, err := remotecommand.NewSPDYExecutor(k.config, "POST", podExecURL(k.config.Host, target.Namespace, target.Name()))
 	if err != nil {
 		return err
 	}

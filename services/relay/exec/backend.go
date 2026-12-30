@@ -10,10 +10,23 @@ import (
 	"k8s.io/client-go/tools/remotecommand"
 )
 
+// Target is the lab server that a terminal belongs to. The attempt ID comes from an authorized
+// session, which is what keeps users in their own lab.
+type Target struct {
+	Namespace string
+	AttemptID string
+	Asset     string
+}
+
+// Name must match the names labenv-operator gives to lab pods and virtual machines.
+func (t Target) Name() string {
+	return "a-" + t.AttemptID + "-" + t.Asset
+}
+
 // Execer connects a terminal to a lab server until either side closes it: KubeExecer to a
-// shell in a pod, Console to the serial console of a virtual machine.
+// shell in a pod, Console to the serial console of a virtual machine, SSH to a shell in one.
 type Execer interface {
-	Exec(ctx context.Context, namespace, podName string, stdin io.Reader, stdout, stderr io.Writer, resize <-chan remotecommand.TerminalSize) error
+	Exec(ctx context.Context, target Target, stdin io.Reader, stdout, stderr io.Writer, resize <-chan remotecommand.TerminalSize) error
 }
 
 // Backend implements relaybase.Backend: it connects the browser to an Execer.
@@ -21,13 +34,6 @@ type Backend struct {
 	Namespace  string
 	Execer     Execer
 	GraderAddr string // empty disables forwarding output to relay-grader
-}
-
-// podName must match the names labenv-operator gives to lab pods and virtual
-// machines. The attempt ID comes from an authorized session, which is what keeps users in
-// their own lab.
-func podName(s relaybase.Session) string {
-	return "a-" + s.AttemptID + "-" + s.Asset
 }
 
 // Serve proxies WebSocket ↔ Execer for the session's asset.
@@ -47,7 +53,8 @@ func (b *Backend) Serve(ctx context.Context, conn *websocket.Conn, s relaybase.S
 
 	execDone := make(chan error, 1)
 	go func() {
-		err := b.Execer.Exec(execCtx, b.Namespace, podName(s), stdinR, stdoutW, io.Discard, resizeCh)
+		target := Target{Namespace: b.Namespace, AttemptID: s.AttemptID, Asset: s.Asset}
+		err := b.Execer.Exec(execCtx, target, stdinR, stdoutW, io.Discard, resizeCh)
 		execDone <- err
 		_ = stdoutW.Close()
 	}()

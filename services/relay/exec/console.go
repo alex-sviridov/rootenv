@@ -45,11 +45,11 @@ func NewConsole() (*Console, error) {
 
 // Exec connects to the console until either side closes it. A serial line knows nothing about
 // the size of the window, so resize is not used.
-func (c *Console) Exec(ctx context.Context, namespace, vmName string, stdin io.Reader, stdout, _ io.Writer, _ <-chan remotecommand.TerminalSize) error {
+func (c *Console) Exec(ctx context.Context, target Target, stdin io.Reader, stdout, _ io.Writer, _ <-chan remotecommand.TerminalSize) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	ws, _, err := websocket.Dial(ctx, consoleURL(c.host, namespace, vmName), &websocket.DialOptions{
+	ws, _, err := websocket.Dial(ctx, consoleURL(c.host, target.Namespace, target.Name()), &websocket.DialOptions{
 		HTTPClient:   c.client,
 		Subprotocols: []string{"plain.kubevirt.io"},
 	})

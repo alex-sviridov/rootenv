@@ -58,16 +58,16 @@ func TestKubeExecer_never_mixes_up_terminals(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := range 100 {
 		wg.Go(func() {
-			pod := fmt.Sprintf("pod-%d", i)
+			target := Target{Namespace: "ns", AttemptID: "x1", Asset: fmt.Sprintf("server-%d", i)}
 			stdin, _ := io.Pipe()
 			resize := make(chan remotecommand.TerminalSize)
 			close(resize)
 			var stdout bytes.Buffer
-			if err := k.Exec(ctx, "ns", pod, stdin, &stdout, io.Discard, resize); err != nil {
-				t.Errorf("%s: %v", pod, err)
+			if err := k.Exec(ctx, target, stdin, &stdout, io.Discard, resize); err != nil {
+				t.Errorf("%s: %v", target.Asset, err)
 			}
-			if got, want := stdout.String(), "/api/v1/namespaces/ns/pods/"+pod+"/exec"; got != want {
-				t.Errorf("%s is connected to %q", pod, got)
+			if got, want := stdout.String(), "/api/v1/namespaces/ns/pods/"+target.Name()+"/exec"; got != want {
+				t.Errorf("%s is connected to %q", target.Asset, got)
 			}
 		})
 	}
