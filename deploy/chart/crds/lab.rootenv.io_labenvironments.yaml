@@ -68,13 +68,13 @@ spec:
                 description: Assets is a list of assets that should be provisioned
                   as part of this lab environment.
                 items:
-                  description: Asset defines a single asset to be provisioned as part
-                    of the lab environment, such as a VM or container.
+                  description: 'Asset is a single server of the lab environment: a
+                    container or a virtual machine.'
                   properties:
                     cpu:
                       default: 100m
                       description: CPU limit for this asset, e.g. "500m" for 0.5 CPU
-                        cores.
+                        cores. A vm sees it rounded up to whole cores.
                       type: string
                     disk:
                       default: 1Gi
@@ -85,11 +85,12 @@ spec:
                       description: |-
                         Image specifies the lab image name. labenv-operator resolves it against the lab-images
                         ConfigMap; if no match is found, the name is used as-is (e.g. a public image like "ubuntu").
+                        The image of a vm holds its disk (a KubeVirt containerDisk).
                       type: string
                     memory:
                       default: 128Mi
                       description: Memory limit for this asset, e.g. "256Mi" for 256
-                        MiB of memory.
+                        MiB of memory. For a vm it is the memory of the guest.
                       type: string
                     name:
                       description: |-
@@ -99,22 +100,37 @@ spec:
                       type: string
                     protocols:
                       description: Protocols is a list of protocols that should be
-                        enabled for this asset, e.g. ["ssh", "http"].
+                        enabled for this asset, e.g. ["exec", "http"].
                       items:
                         enum:
                         - exec
                         - http
+                        - console
                         type: string
+                      maxItems: 5
                       type: array
                     setup:
                       description: |-
-                        Setup is an optional shell script that runs as the image's user right after the container
-                        starts. The asset is not ready until it succeeds; any failed command stops the asset.
+                        Setup is an optional shell script that runs right after the asset starts: as the image's
+                        user in a container, as root in a vm. The terminal cannot be used until it succeeds; any
+                        failed command stops the asset.
+                      type: string
+                    type:
+                      default: container
+                      description: Type is what the asset runs as.
+                      enum:
+                      - container
+                      - vm
                       type: string
                   required:
                   - image
                   - name
                   type: object
+                  x-kubernetes-validations:
+                  - message: a vm has only the console protocol, and a container does
+                      not have it
+                    rule: '!has(self.protocols) || self.protocols.all(p, (p == ''console'')
+                      == (self.type == ''vm''))'
                 maxItems: 10
                 type: array
                 x-kubernetes-list-map-keys:

@@ -25,6 +25,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	kubevirtv1 "kubevirt.io/api/core/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
@@ -45,6 +46,7 @@ func init() {
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
 
 	utilruntime.Must(labv1alpha1.AddToScheme(scheme))
+	utilruntime.Must(kubevirtv1.AddToScheme(scheme))
 	// +kubebuilder:scaffold:scheme
 }
 
@@ -62,6 +64,7 @@ func run() error {
 	flag.Var(&maxLabCPU, "max-lab-cpu", "CPU limit for all assets of one lab together.")
 	maxLabMemory := resource.QuantityValue{Quantity: resource.MustParse("4Gi")}
 	flag.Var(&maxLabMemory, "max-lab-memory", "Memory limit for all assets of one lab together.")
+	virtualMachines := flag.Bool("virtual-machines", false, "Allow assets of type vm. Needs KubeVirt in the cluster.")
 	metricsAddr := flag.String("metrics-bind-address", "0", "Address for plain HTTP metrics, or 0 to disable them.")
 	probeAddr := flag.String("health-probe-bind-address", ":8081", "Address for health probes.")
 	leaderElect := flag.Bool("leader-elect", false, "Make sure that only one replica is active.")
@@ -90,11 +93,12 @@ func run() error {
 	}
 
 	if err := (&controller.LabEnvironmentReconciler{
-		Client:        mgr.GetClient(),
-		Scheme:        mgr.GetScheme(),
-		ClusterDomain: *clusterDomain,
-		MaxLabCPU:     maxLabCPU.Quantity,
-		MaxLabMemory:  maxLabMemory.Quantity,
+		Client:          mgr.GetClient(),
+		Scheme:          mgr.GetScheme(),
+		ClusterDomain:   *clusterDomain,
+		MaxLabCPU:       maxLabCPU.Quantity,
+		MaxLabMemory:    maxLabMemory.Quantity,
+		VirtualMachines: *virtualMachines,
 	}).SetupWithManager(mgr); err != nil {
 		return err
 	}

@@ -16,6 +16,21 @@ rules:
   - list
   - watch
 - apiGroups:
+  - ""
+  resources:
+  - secrets
+  verbs:
+  - create
+- apiGroups:
+  - kubevirt.io
+  resources:
+  - virtualmachineinstances
+  verbs:
+  - create
+  - get
+  - list
+  - watch
+- apiGroups:
   - lab.rootenv.io
   resources:
   - labenvironments
