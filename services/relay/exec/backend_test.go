@@ -148,3 +148,30 @@ func TestBackend_forwards_output_to_grader(t *testing.T) {
 		t.Errorf("grader received %q, want %q", got, want)
 	}
 }
+
+func TestBackend_lets_the_relay_tell_the_browser_why_a_session_ended(t *testing.T) {
+	b := &relayexec.Backend{Namespace: "ns", Execer: &fakeExecer{output: []byte("bye")}}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		_ = b.Serve(r.Context(), conn, testSession)
+		time.Sleep(20 * time.Millisecond) // enough for a cancelled read to drop the connection
+		_ = conn.Close(websocket.StatusNormalClosure, "")
+	}))
+	defer srv.Close()
+	conn := dialTest(t, srv)
+	defer func() { _ = conn.CloseNow() }()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	for {
+		if _, _, err := conn.Read(ctx); err != nil {
+			if got := websocket.CloseStatus(err); got != websocket.StatusNormalClosure {
+				t.Errorf("close status %d (%v), want %d", got, err, websocket.StatusNormalClosure)
+			}
+			return
+		}
+	}
+}
