@@ -264,6 +264,18 @@ var _ = Describe("LabEnvironment operator", Ordered, func() {
 		Entry("negative", "limit4", "-1", "128Mi", `asset two: invalid cpu limit "-1"`),
 	)
 
+	It("fails the lab when Kubernetes refuses an asset, and still creates the others", func() {
+		refused := asset("one")
+		refused.Image = " ubuntu"
+		Expect(k8sClient.Create(ctx, newEnv("refused1", refused, asset("two")))).To(Succeed())
+		getPod("a-refused1-two")
+		Eventually(func(g Gomega) {
+			env := getEnv(g, "refused1")
+			g.Expect(env.Status.Phase).To(Equal(phaseFailed))
+			g.Expect(readyMessage(env)).To(Equal("stopped: one " + reasonInvalid))
+		}).Should(Succeed())
+	})
+
 	It("waits for capacity when the namespace quota is used up", func() {
 		quota := &corev1.ResourceQuota{
 			Name: "labs", Namespace: labsNamespace,
