@@ -244,21 +244,18 @@ describe('useTerminalConnection', () => {
     expect(MockWebSocket.lastInstance._closedWith).toBeUndefined()
   })
 
-  it('sends a 5-byte resize frame (0x01 + cols LE + rows LE) when terminal resizes', async () => {
+  it('sends its size (0x01 + cols LE + rows LE) when connected and after every resize', async () => {
     const { result, unmount } = withSetup(() => useTerminalConnection('atm_123', 'workstation', 'exec'))
     await flushPromises()
 
     MockWebSocket.lastInstance.readyState = MockWebSocket.OPEN
+    Object.assign(result.terminal, { cols: 80, rows: 24 })
     MockWebSocket.lastInstance.onopen()
-    result.terminal.resizeHandler({ cols: 80, rows: 24 })
+    Object.assign(result.terminal, { cols: 300, rows: 50 })
+    result.terminal.resizeHandler()
 
-    const frame = MockWebSocket.lastInstance.sent.find(s => s instanceof ArrayBuffer)
-    expect(frame).toBeDefined()
-    expect(frame.byteLength).toBe(5)
-    const view = new DataView(frame)
-    expect(view.getUint8(0)).toBe(0x01)
-    expect(view.getUint16(1, true)).toBe(80)
-    expect(view.getUint16(3, true)).toBe(24)
+    const frames = MockWebSocket.lastInstance.sent.map(frame => [...new Uint8Array(frame)])
+    expect(frames).toEqual([[1, 80, 0, 24, 0], [1, 44, 1, 50, 0]])
     unmount()
   })
 

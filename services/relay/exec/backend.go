@@ -56,6 +56,7 @@ func (b *Backend) Serve(ctx context.Context, conn *websocket.Conn, s relaybase.S
 	stdoutDone := make(chan struct{})
 	go func() {
 		defer close(stdoutDone)
+		defer func() { _ = stdoutR.Close() }() // unblocks the Execer if the browser is gone
 		buf := make([]byte, 32*1024)
 		for {
 			n, err := stdoutR.Read(buf)
@@ -86,9 +87,10 @@ func (b *Backend) Serve(ctx context.Context, conn *websocket.Conn, s relaybase.S
 				cols := binary.LittleEndian.Uint16(data[1:3])
 				rows := binary.LittleEndian.Uint16(data[3:5])
 				select {
-				case resizeCh <- remotecommand.TerminalSize{Width: cols, Height: rows}:
-				default: // drop if buffer full (last resize wins during burst)
+				case <-resizeCh: // an older size that nobody has read yet
+				default:
 				}
+				resizeCh <- remotecommand.TerminalSize{Width: cols, Height: rows}
 				continue
 			}
 			if _, err := stdinW.Write(data); err != nil {
