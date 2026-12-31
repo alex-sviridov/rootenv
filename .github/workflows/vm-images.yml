@@ -17,45 +17,46 @@ concurrency:
 permissions:
   contents: read
 
-env:
-  NAME: centos-stream9
-
 jobs:
   plan:
-    name: Choose the version
+    name: Choose the disks
     runs-on: ubuntu-latest
     outputs:
-      image: ${{ steps.plan.outputs.image }}
-      build: ${{ steps.plan.outputs.build }}
+      disks: ${{ steps.plan.outputs.disks }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: plan
         run: |
-          image=$(yq '.labs.images[strenv(NAME)]' deploy/chart/values.yaml)
-          build=true
-          if [ "$GITHUB_EVENT_NAME" = push ] && docker manifest inspect "$image" > /dev/null; then
-            build=false
-          fi
-          echo "image=$image" >> "$GITHUB_OUTPUT"
-          echo "build=$build" >> "$GITHUB_OUTPUT"
+          disks='[]'
+          for folder in labs/vm-images/*/; do
+            name=$(basename "$folder")
+            image=$(NAME=$name yq '.labs.images[strenv(NAME)]' deploy/chart/values.yaml)
+            if [ "$GITHUB_EVENT_NAME" = push ] && docker manifest inspect "$image" > /dev/null; then
+              continue
+            fi
+            disks=$(jq -c --arg name "$name" --arg image "$image" '. + [{name: $name, image: $image}]' <<< "$disks")
+          done
+          echo "disks=$disks" >> "$GITHUB_OUTPUT"
 
   # Building runs the system inside an emulator, so each architecture needs its own runner.
   build:
-    name: Build
+    name: Build ${{ matrix.disk.name }} (${{ matrix.platform.arch }})
     needs: plan
-    if: needs.plan.outputs.build == 'true'
+    if: needs.plan.outputs.disks != '[]'
     strategy:
       matrix:
-        include:
+        disk: ${{ fromJSON(needs.plan.outputs.disks) }}
+        platform:
           - {arch: amd64, runner: ubuntu-24.04}
           - {arch: arm64, runner: ubuntu-24.04-arm}
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ matrix.platform.runner }}
     timeout-minutes: 45
     permissions:
       contents: read
       packages: write
     env:
-      IMAGE: ${{ needs.plan.outputs.image }}-${{ matrix.arch }}
+      NAME: ${{ matrix.disk.name }}
+      IMAGE: ${{ matrix.disk.image }}-${{ matrix.platform.arch }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: docker build -t "$IMAGE" "labs/vm-images/$NAME"
@@ -69,14 +70,17 @@ jobs:
         if: github.event_name == 'push'
 
   publish:
-    name: Publish
+    name: Publish ${{ matrix.disk.name }}
     needs: [plan, build]
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' && needs.plan.outputs.disks != '[]'
+    strategy:
+      matrix:
+        disk: ${{ fromJSON(needs.plan.outputs.disks) }}
     runs-on: ubuntu-latest
     permissions:
       packages: write
     env:
-      IMAGE: ${{ needs.plan.outputs.image }}
+      IMAGE: ${{ matrix.disk.image }}
     steps:
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
