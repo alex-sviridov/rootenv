@@ -55,3 +55,6 @@ client-go's SPDY round tripper keeps its connection in a field and is not safe f
 - After every interruption the watcher lists again instead of resuming, so it needs no bookmarks and no handling of expired versions.
 - Only an exit status is a result. A signal over SSH means a reboot, everything else a lost connection: both are tried again.
 - Over SSH stdin of a script stays open, so a script for `sh` must end with `exit`.
+- `Backend.acquire` puts the attempt into the map before it asks `Finished`, for the same reason as `Sessions.start`.
+- relay-grader treats 404 from relay-exec as "the lab is gone": the scripts of a finished lab do not change.
+- `k3d image import` may report success without importing (containerd image store). `docker save --platform ... | docker exec -i <node> ctr -n k8s.io images import -` works.

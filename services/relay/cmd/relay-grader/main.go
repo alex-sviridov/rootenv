@@ -6,6 +6,7 @@ import (
 	"os"
 
 	"github.com/alexsviridov/linuxlab/relay/grader"
+	"github.com/alexsviridov/linuxlab/relay/pkg/finishedlabs"
 	"github.com/alexsviridov/linuxlab/relay/pkg/relaybase"
 )
 
@@ -27,11 +28,25 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	watcher, err := finishedlabs.New(cfg.LabsNamespace)
+	if err != nil {
+		return err
+	}
+	ctx, stop := relaybase.ShutdownContext()
+	defer stop()
+
 	var checker grader.Checker
-	if url := os.Getenv("RELAY_CHECKS_URL"); url != "" {
-		checker = grader.RelayChecker{BaseURL: url}
+	relayChecker := grader.RelayChecker{BaseURL: os.Getenv("RELAY_CHECKS_URL")}
+	if relayChecker.BaseURL != "" {
+		checker = relayChecker
 	}
 	backend := grader.NewBackend(store, checker)
+	backend.Finished = watcher.Finished
+	finalChecks := grader.NewFinalChecks(store, relayChecker)
+	go watcher.Run(ctx, func(attemptID string) {
+		go backend.Freeze(attemptID)
+		go finalChecks.Run(ctx, attemptID)
+	})
 
 	internalPort := os.Getenv("RELAY_GRADER_INTERNAL_PORT")
 	if internalPort == "" {
@@ -44,8 +59,6 @@ func run() error {
 	defer func() { _ = ln.Close() }()
 	go backend.ServeTerminals(ln)
 
-	ctx, stop := relaybase.ShutdownContext()
-	defer stop()
 	return relaybase.Run(ctx, cfg, map[string]*relaybase.Handler{
 		"/relay/grade/{attempt}/{$}": relaybase.NewHandler(cfg, backend),
 	})

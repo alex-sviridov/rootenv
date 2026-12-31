@@ -92,6 +92,9 @@ func (s *KubeStore) do(ctx context.Context, method, path string, patch []byte, o
 		return err
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode == http.StatusNotFound {
+		return fmt.Errorf("%s labenvironment %s: %w", method, path, ErrLabGone)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("%s labenvironment %s: status %d", method, path, resp.StatusCode)
 	}

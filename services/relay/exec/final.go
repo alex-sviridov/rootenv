@@ -85,6 +85,8 @@ func (f *FinalScripts) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		log.Info("final script ended", "passed", passed)
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]bool{"passed": passed})
+	case r.Context().Err() != nil:
+		log.Info("relay-grader has gone, final script stopped")
 	case ctx.Err() != nil:
 		log.Warn("final script timed out", "err", err)
 		http.Error(w, "the server does not answer in time", http.StatusGatewayTimeout)

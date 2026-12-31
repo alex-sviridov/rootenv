@@ -8,7 +8,7 @@ Decisions are recorded as ADRs in `docs/adr/`; read them before touching deploym
 - 0004: SSH to VMs from relay-exec directly, not through KubeVirt; the user comes from the lab
 - 0005: `check` exercises run a script in the server through relay-exec, over exec or SSH as root; no sidecar, no inotify
 - 0006: `extraDisks` of VMs are KubeVirt `emptyDisk`s, attached before cloud-init; their size is added to the ephemeral-storage limit
-- 0007 (not implemented yet): `finalCheck` of a lab; finishing is final, relay-grader runs it, the result is kept in `attempts.final_check`
+- 0007 (the web page is missing): `finalCheck` of a lab; finishing is final, relay-grader runs it, the result is kept in `attempts.final_check`
 - PocketBase releases moved from GitHub to https://ganigeorgiev.com/pocketbase/pocketbase/releases. Dependabot does not follow them; the weekly image scan does the reminding.
 
 Learned the hard way:

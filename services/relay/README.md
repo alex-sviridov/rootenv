@@ -69,6 +69,8 @@ Runs one script of the final check, the one with this index (from 0), and waits 
 
 Sends a JSON map of all exercises, `{"1.1": true, "1.2": false}`, on connect and after every change. Tasks come from `spec.exercises` of the attempt's `LabEnvironment`. Passed ones are saved to `status.passedExercises`, so they survive a restart. See [docs/lab-grade.md](../../docs/lab-grade.md).
 
+**Final check.** When the user finishes a lab, exercises stop passing, and relay-grader runs the scripts of `spec.finalCheck` through relay-exec: servers at the same time, the scripts of one server one after another, at most 20 scripts in all labs together. It starts after three seconds and tries again for five minutes if a server does not answer. Every step is saved to `status.finalCheck`, so a new relay-grader continues where the old one stopped. Nobody has to be connected. See [ADR 0007](../../docs/adr/0007-final-check.md).
+
 relay-exec sends output to a second port, one TCP connection per terminal: a JSON line `{"attempt":"...","asset":"..."}`, then raw bytes. **This port has no authentication. A NetworkPolicy must allow only relay-exec to reach it.**
 
 ## Configuration
@@ -83,7 +85,7 @@ relay-exec sends output to a second port, one TCP connection per terminal: a JSO
 | `RELAY_ATTEMPT_ID` | empty | serve only this attempt |
 | `RELAY_GRADER_ADDR` | empty | relay-exec: `host:port` of relay-grader |
 | `RELAY_CHECKS_PORT` | `8081` | relay-exec: port for running checks |
-| `RELAY_CHECKS_URL` | empty | relay-grader: `http://host:port` of that port; without it `check` exercises cannot pass |
+| `RELAY_CHECKS_URL` | empty | relay-grader: `http://host:port` of that port; without it `check` exercises and final checks cannot pass |
 | `RELAY_SSH_KEY_FILE` | empty | relay-exec: private key for virtual machines; without it there is no `/relay/ssh/` |
 | `RELAY_CLUSTER_DOMAIN` | `cluster.local` | relay-exec: DNS domain of the cluster |
 | `RELAY_GRADER_INTERNAL_PORT` | `8081` | relay-grader: port for terminal output |
@@ -96,7 +98,7 @@ relay-exec sends output to a second port, one TCP connection per terminal: a JSO
 In the labs namespace only:
 
 - relay-exec: `create` on `pods/exec`, `get`, `list` and `watch` on `labenvironments`, and `get` on `virtualmachineinstances/console` if virtual machines are enabled
-- relay-grader: `get` on `labenvironments`, `patch` on `labenvironments/status`
+- relay-grader: `get`, `list` and `watch` on `labenvironments`, `patch` on `labenvironments/status`
 
 ## Structure
 

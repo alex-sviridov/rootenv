@@ -1,6 +1,6 @@
 {{- $id := dict "root" . "name" "relay-grader" }}
 {{- $rules := list
-  (dict "apiGroups" (list "lab.rootenv.io") "resources" (list "labenvironments") "verbs" (list "get"))
+  (dict "apiGroups" (list "lab.rootenv.io") "resources" (list "labenvironments") "verbs" (list "get" "list" "watch"))
   (dict "apiGroups" (list "lab.rootenv.io") "resources" (list "labenvironments/status") "verbs" (list "patch")) }}
 {{- include "rootenv.labsRole" (merge (dict "rules" $rules) $id) }}
 ---
