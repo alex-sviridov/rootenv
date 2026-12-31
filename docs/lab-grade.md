@@ -88,6 +88,10 @@ relay-exec and relay-grader are shared by all attempts. `RELAY_GRADER_ADDR` tell
 
 **Delivering grades (relay-grader → frontend).** The existing PocketBase-authenticated WebSocket at `/relay/grade/<attemptID>/` sends the full `{"<exerciseId>": true|false, ...}` map as soon as a client connects, and again — a fresh full map, not a diff — every time any exercise's grade changes. The frontend's `useGraderConnection` composable already treats every incoming message as a wholesale replacement of its local grade state, so this "push on every change" behavior required no frontend changes to support.
 
+## The final check
+
+A lab may also have a `finalCheck` that runs once, after the student has finished the lab. It has nothing to do with exercises, which stop being graded at that moment: the result goes to `LabEnvironment.status.finalCheck`, and attempt-controller copies it to `attempts.final_check` in PocketBase, where the page reads it. See [ADR 0007](adr/0007-final-check.md).
+
 ## Design constraints worth knowing
 
 - **No auth on the relay-exec → relay-grader link.** Anyone who can reach relay-grader's internal port can pass exercises for any attempt, so a NetworkPolicy must allow only relay-exec.

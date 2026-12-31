@@ -1,6 +1,6 @@
 # ADR 0007: Final check of a lab
 
-- **Status:** accepted, not implemented yet
+- **Status:** accepted, implemented except for the web page
 - **Date:** 2026-12-31
 
 ## Context
@@ -51,10 +51,10 @@ relay-grader runs the check because there is only one, and it already writes to 
 
 ### Failures
 
-- **Only an exit status decides.** If the connection is lost or a machine is booting, relay-grader tries again. Five minutes after the start a server without an answer counts as not passed, with the reason "not responding". The start time is in the status, so a restart of relay-grader does not extend it.
+- **Only an exit status decides.** If the connection is lost or a machine is booting, relay-grader tries again. Five minutes after the start a server without an answer counts as not passed, with the state `unreachable`. A server that has stopped gets it at once. Every script is tried at least once, also after the five minutes. The start time is in the status, so a restart of relay-grader does not extend it.
 - A script has 30 seconds. `timeout` in the server enforces it, and so does relay-exec, because the student can replace `timeout`.
 - Servers are checked at the same time, the scripts of one server one after another. relay-grader limits how many run in total, so many students finishing together do not overload it.
-- A script may run twice after a restart. It must not change the server, as for `check` exercises.
+- After a restart relay-grader continues: checks with a result keep it, the scripts of the others run again. A script must therefore not change the server, as for `check` exercises.
 - For a finished attempt attempt-controller patches the `LabEnvironment` and never applies it. Applying would create an expired lab again. If the lab is gone, the attempt becomes `decommissioned`.
 - attempt-controller also copies the result when a `LabEnvironment` is deleted. Otherwise a result that PocketBase missed during an outage would be lost.
 - If the lab disappears during the check, the page shows the check as interrupted.

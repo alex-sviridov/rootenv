@@ -47,7 +47,7 @@ func (c RelayChecker) Watch(ctx context.Context, attemptID, asset string, passed
 // watch follows the checks of one server until all of them have passed or the attempt is
 // released. After a lost connection the checks run again, so changes meanwhile are not missed.
 func (a *attempt) watch(asset string) {
-	ctx, cancel := context.WithCancel(a.ctx)
+	ctx, cancel := context.WithCancel(a.checks)
 	defer cancel()
 	for a.hasOpenChecks(asset) {
 		err := a.checker.Watch(ctx, a.id, asset, func(id string) {
@@ -82,7 +82,7 @@ func (a *attempt) hasOpenChecks(asset string) bool {
 func (a *attempt) pass(asset, id string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.ctx.Err() != nil {
+	if a.frozen || a.ctx.Err() != nil {
 		return // somebody else may have loaded the attempt already
 	}
 	for _, task := range a.tasks {

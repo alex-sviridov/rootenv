@@ -34,7 +34,11 @@ type attempt struct {
 	ctx  context.Context // cancelled by stop when the attempt is released
 	stop context.CancelFunc
 
+	checks     context.Context // cancelled earlier than ctx if the lab is finished
+	stopChecks context.CancelFunc
+
 	mu       sync.Mutex
+	frozen   bool // the lab is finished, nothing passes any more
 	loaded   bool
 	tasks    []Task
 	patterns map[string]*regexp.Regexp // by task ID; tasks that cannot be graded are absent
@@ -82,6 +86,9 @@ func (a *attempt) load() error {
 		a.passed[id] = true
 	}
 	a.loaded = true
+	if a.frozen {
+		return nil
+	}
 	for asset := range watched {
 		go a.watch(asset)
 	}
@@ -92,6 +99,9 @@ func (a *attempt) load() error {
 func (a *attempt) grade(asset, output string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.frozen {
+		return
+	}
 
 	changed := false
 	for _, task := range a.tasks {
@@ -108,6 +118,14 @@ func (a *attempt) grade(asset, output string) {
 	if changed {
 		a.publish()
 	}
+}
+
+// freeze ends the grading of exercises. The results stay as they are.
+func (a *attempt) freeze() {
+	a.stopChecks()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.frozen = true
 }
 
 // publish saves passed tasks and shows them in the browser.

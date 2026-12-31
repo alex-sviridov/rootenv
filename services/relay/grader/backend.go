@@ -17,6 +17,10 @@ type Backend struct {
 	checker    Checker
 	retryDelay time.Duration
 
+	// Finished reports whether the user has finished a lab. It must do so before Freeze is called
+	// for the lab. Without it no lab is finished.
+	Finished func(attemptID string) bool
+
 	mu       sync.Mutex
 	attempts map[string]*attempt
 }
@@ -54,16 +58,31 @@ func (b *Backend) acquire(attemptID string) (*attempt, error) {
 	if a == nil {
 		a = &attempt{id: attemptID, store: b.store, checker: b.checker, retryDelay: b.retryDelay}
 		a.ctx, a.stop = context.WithCancel(context.Background())
+		a.checks, a.stopChecks = context.WithCancel(a.ctx)
 		b.attempts[attemptID] = a
 	}
 	a.refs++
 	b.mu.Unlock()
 
+	// Only now: a lab that is finished from here on is found in the map by Freeze.
+	if b.Finished != nil && b.Finished(attemptID) {
+		a.freeze()
+	}
 	if err := a.load(); err != nil {
 		b.release(a)
 		return nil, err
 	}
 	return a, nil
+}
+
+// Freeze ends the grading of exercises in a finished lab.
+func (b *Backend) Freeze(attemptID string) {
+	b.mu.Lock()
+	a := b.attempts[attemptID]
+	b.mu.Unlock()
+	if a != nil {
+		a.freeze()
+	}
 }
 
 // release forgets the attempt after its last connection closes. It is loaded from
