@@ -51,3 +51,19 @@ describe('LabNavigation exercise pill', () => {
     expect(pill.attributes('title')).toBe('0/2 exercises passed')
   })
 })
+
+describe('LabNavigation final check', () => {
+  it('is the last item and has the index after all tasks', async () => {
+    const wrapper = mount(LabNavigation, { props: { tasks, selectedTask: 0, hasFinalCheck: true } })
+    const item = wrapper.findAll('button').at(-1)
+    expect(item.text()).toBe('Final check')
+    await item.trigger('click')
+    expect(wrapper.emitted('selectTask')).toEqual([[2]])
+    await wrapper.setProps({ finalResult: { passed: 1, total: 3 } })
+    expect(item.text()).toBe('Final check1/3')
+  })
+
+  it('is absent in labs without it', () => {
+    expect(mount(LabNavigation, { props: { tasks, selectedTask: 0 } }).text()).not.toContain('Final check')
+  })
+})

@@ -13,6 +13,7 @@ export const attemptConfig = {
   new:             { label: 'Starting',      dot: 'bg-slate-400',  text: 'text-slate-400',  ping: false },
   provisioning:    { label: 'Provisioning',  dot: 'bg-yellow-400', text: 'text-yellow-400', ping: true  },
   provisioned:     { label: 'Running',       dot: 'bg-green-400',  text: 'text-green-400',  ping: true  },
+  finished:        { label: 'Finished',      dot: 'bg-indigo-400', text: 'text-indigo-400', ping: false },
   failed:          { label: 'Failed',        dot: 'bg-red-400',    text: 'text-red-400',    ping: false },
   decommissioning: { label: 'Shutting down', dot: 'bg-orange-400', text: 'text-orange-400', ping: true  },
 }

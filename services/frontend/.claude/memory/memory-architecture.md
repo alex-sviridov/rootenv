@@ -28,3 +28,6 @@ When PocketBase `getFirstListItem` finds no record it throws `{ status: 404 }`. 
 - `signUp` auto-logs in after registration (register → login → set user)
 - `init()` restores session from `pb.authStore` on app startup; call it in `App.vue` on mount
 - Input validation lives in the store (boundary), not the API
+
+## Finished attempts
+After "Finish and check" `desired_state` is `finished`, but `current_state` stays `provisioned`: check `desired_state` to know that no terminal may be opened. relay-exec closes terminals with code 4001. The final check is the item after the last task: its index in `selectedTask` is `content.length`.

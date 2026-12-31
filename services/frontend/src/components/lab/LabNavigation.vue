@@ -5,6 +5,8 @@ const props = defineProps({
   tasks: { type: Array, required: true },
   selectedTask: { type: Number, required: true },
   grades: { type: Object, default: () => ({}) },
+  hasFinalCheck: { type: Boolean, default: false }, // the last item, with the index after all tasks
+  finalResult: { type: Object, default: null },
 })
 
 const emit = defineEmits(['selectTask'])
@@ -72,6 +74,17 @@ function progressOffset(summary) {
             />
           </svg>
         </span>
+      </button>
+      <button
+        v-if="hasFinalCheck"
+        class="w-full flex items-center gap-2 text-left mt-2 px-4 py-3 text-sm border-l-2 border-t border-t-slate-800 transition-colors"
+        :class="selectedTask === tasks.length
+          ? 'border-l-indigo-500 bg-slate-800 text-white'
+          : 'border-l-transparent text-slate-400 hover:text-white hover:bg-slate-800/50'"
+        @click="emit('selectTask', tasks.length)"
+      >
+        <span class="flex-1 truncate">Final check</span>
+        <span v-if="finalResult?.total" class="shrink-0 text-xs">{{ finalResult.passed }}/{{ finalResult.total }}</span>
       </button>
     </div>
   </div>

@@ -58,6 +58,7 @@ watch([html, () => props.grades], applyGrades, { deep: true, flush: 'post' })
     <template v-if="task">
       <h1 class="text-xl font-semibold text-white mb-6">{{ task.title }}</h1>
       <div ref="contentEl" class="prose" v-html="html" />
+      <slot />
     </template>
     <p v-else class="text-sm text-slate-500">Select a task.</p>
   </div>

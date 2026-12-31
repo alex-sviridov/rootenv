@@ -11,4 +11,9 @@ describe('ServerRow', () => {
     await buttons[0].trigger('click')
     expect(wrapper.emitted('open-tab')).toEqual([[{ server, protocol }]])
   })
+
+  it('offers no terminals in a finished lab', () => {
+    const server = { name: 'server-0', state: 'provisioned', status: 'poweredon', protocols: ['exec'] }
+    expect(mount(ServerRow, { props: { server, isFinished: true } }).find('button').exists()).toBe(false)
+  })
 })

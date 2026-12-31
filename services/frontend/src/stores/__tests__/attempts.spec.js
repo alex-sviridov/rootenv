@@ -7,6 +7,7 @@ vi.mock('@/api/attempts', () => ({
   createAttempt: vi.fn(),
   fetchActiveAttempt: vi.fn(),
   decommissionAttempt: vi.fn(),
+  finishAttempt: vi.fn(),
   subscribeToAttempt: vi.fn(),
 }))
 
@@ -16,6 +17,7 @@ import {
   createAttempt,
   fetchActiveAttempt,
   decommissionAttempt,
+  finishAttempt,
   subscribeToAttempt,
 } from '@/api/attempts'
 import { useAttemptsStore } from '../attempts'
@@ -23,6 +25,7 @@ import { useAttemptsStore } from '../attempts'
 beforeEach(() => {
   setActivePinia(createPinia())
   vi.clearAllMocks()
+  finishAttempt.mockReset()
   fetchAttempt.mockResolvedValue({ id: 'unrelated' })
 })
 
@@ -295,6 +298,41 @@ describe('removeAttempt', () => {
     await store.removeAttempt()
 
     expect(store.error).toBe('decommission failed')
+  })
+})
+
+describe('finishAttempt', () => {
+  const attempt = { id: 'a1', current_state: 'provisioned', desired_state: 'provisioned', final_check: { state: 'open' } }
+
+  it('marks the attempt as finished', async () => {
+    const store = useAttemptsStore()
+    store.lastAttempt = attempt
+    await store.finishAttempt()
+    expect(finishAttempt).toHaveBeenCalledWith('a1')
+    expect(store.lastAttempt).toEqual({ ...attempt, desired_state: 'finished' })
+  })
+
+  it('keeps a newer state that has arrived meanwhile', async () => {
+    const store = useAttemptsStore()
+    store.lastAttempt = attempt
+    const newer = { ...attempt, desired_state: 'finished', final_check: { state: 'running', checks: [] } }
+    finishAttempt.mockImplementation(async () => { store.lastAttempt = newer })
+    await store.finishAttempt()
+    expect(store.lastAttempt).toEqual(newer)
+  })
+
+  it('changes nothing when the request is refused', async () => {
+    const store = useAttemptsStore()
+    store.lastAttempt = attempt
+    finishAttempt.mockRejectedValue(new Error('refused'))
+    await store.finishAttempt()
+    expect(store.lastAttempt).toEqual(attempt)
+    expect(store.error).toBe('refused')
+  })
+
+  it('does nothing without an attempt', async () => {
+    await useAttemptsStore().finishAttempt()
+    expect(finishAttempt).not.toHaveBeenCalled()
   })
 })
 

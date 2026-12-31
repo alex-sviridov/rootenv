@@ -2,6 +2,9 @@
 import { ref, computed, watch, onUnmounted } from 'vue'
 import { ChevronLeftIcon, ChevronRightIcon } from '@heroicons/vue/24/outline'
 import { useLabSession } from '@/composables/useLabSession'
+import { useAttemptsStore } from '@/stores/attempts'
+import { finalCheckResult } from '@/lib/finalCheck'
+import FinalCheck from '@/components/lab/FinalCheck.vue'
 import LabNavigation from '@/components/lab/LabNavigation.vue'
 import LabControls from '@/components/lab/LabControls.vue'
 import LabContent from '@/components/lab/LabContent.vue'
@@ -10,8 +13,11 @@ import LabConsole from '@/components/lab/LabConsole.vue'
 const {
   lab, selectedTask, currentTask, error,
   tabs, activeTabId, limitError, openTab, selectTab, closeTab, moveTab,
-  attemptId, grades,
+  attemptId, grades, hasFinalCheck, isFinalTask, isFinished,
 } = useLabSession()
+
+const attempts = useAttemptsStore()
+const finalResult = computed(() => finalCheckResult(attempts.lastAttempt))
 
 const labId = computed(() => lab.value?.id)
 const labName = computed(() => lab.value?.title)
@@ -105,12 +111,26 @@ onUnmounted(() => {
   <div v-else ref="flexContainer" class="flex h-full overflow-hidden">
 
     <aside class="w-64 shrink-0 border-r border-slate-800 flex flex-col overflow-hidden">
-      <LabNavigation :tasks="labTasks" :selected-task="selectedTask" :grades="grades" @select-task="selectedTask = $event" />
+      <LabNavigation
+        :tasks="labTasks"
+        :selected-task="selectedTask"
+        :grades="grades"
+        :has-final-check="hasFinalCheck"
+        :final-result="finalResult"
+        @select-task="selectedTask = $event"
+      />
       <LabControls :lab-id="labId" :lab-name="labName" @open-tab="({ server, protocol }) => openTab(server, protocol)" />
     </aside>
 
     <div v-show="contentVisible" class="overflow-hidden" :style="contentStyle">
-      <LabContent :task="currentTask" :grades="grades" />
+      <LabContent :task="currentTask" :grades="grades">
+        <FinalCheck
+          v-if="isFinalTask"
+          :attempt="attempts.lastAttempt"
+          :loading="attempts.loading"
+          @finish="attempts.finishAttempt()"
+        />
+      </LabContent>
     </div>
 
     <!-- divider: outer handles hover; inner bar handles drag -->
@@ -172,6 +192,7 @@ onUnmounted(() => {
         :active-tab-id="activeTabId"
         :limit-error="limitError"
         :attempt-id="attemptId"
+        :is-finished="isFinished"
         @select-tab="selectTab"
         @close-tab="closeTab"
         @move-tab="moveTab($event.from, $event.to)"

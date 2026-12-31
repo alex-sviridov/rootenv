@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import { fetchLastAttempt, fetchAttempt, createAttempt, fetchActiveAttempt, decommissionAttempt, subscribeToAttempt } from '@/api/attempts'
+import { fetchLastAttempt, fetchAttempt, createAttempt, fetchActiveAttempt, decommissionAttempt, finishAttempt as requestFinish, subscribeToAttempt } from '@/api/attempts'
 
 const RETRY_DELAY_MS = 2000
 
@@ -98,9 +98,21 @@ export const useAttemptsStore = defineStore('attempts', () => {
     })
   }
 
+  const finishAttempt = () => {
+    if (!lastAttempt.value) return
+    return withLoading(async () => {
+      const { id } = lastAttempt.value
+      await requestFinish(id)
+      // Only this field: the check may already have started by now.
+      if (lastAttempt.value?.id === id && lastAttempt.value.desired_state === 'provisioned') {
+        _applyRecord({ ...lastAttempt.value, desired_state: 'finished' })
+      }
+    })
+  }
+
   return {
     lastAttempt, activeAttempt, servers, loading, error,
-    loadLastAttempt, loadActiveAttempt, addAttempt, removeAttempt,
+    loadLastAttempt, loadActiveAttempt, addAttempt, removeAttempt, finishAttempt,
     startWatching, stopWatching,
   }
 })
