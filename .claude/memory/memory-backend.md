@@ -54,7 +54,7 @@ One record per lab run per user.
 | desired_state | select | `provisioned` → `finished` → `decommissioned`; set by user action, `finished` can be skipped |
 | expires_at | date | set by upstream reconciler when `LabEnvironment.Status.ExpiresAt` first appears; written once |
 | assets | json | array of `{name, state, status, protocols}` written by upstream reconciler from `LabEnvironment.Status.Assets` |
-| final_check | json | `{state: "open"}` set by the before-create hook if the lab has a final check, otherwise null; later the result |
+| final_check | json | `{state: "open"}` set by the before-create hook if the lab has a final check, otherwise null; later a copy of `LabEnvironment.Status.FinalCheck`: `{state: running\|finished, startedAt, checks:[{id, description, state: checking\|passed\|failed\|unreachable}]}` |
 
 Rules:
 - `createRule`: `@request.auth.id = user.id`

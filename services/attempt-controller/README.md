@@ -37,9 +37,13 @@ Two goroutines run concurrently after startup.
 4. Reconciling an attempt:
    - if `desired_state == decommissioned`, delete the corresponding
      `LabEnvironment` (by attempt ID);
+   - if `desired_state == finished`, patch `spec.finished` to true. This never
+     creates a `LabEnvironment`; if it is gone, the attempt becomes `decommissioned`;
    - otherwise, parse `attempt.expand.lab.environment` and apply (server-side
      apply, field manager `attempt-controller`) a `LabEnvironment` with
-     `ownerId`, `ownerName`, `labId`, `ttl`, and `assets` derived from it.
+     `ownerId`, `ownerName`, `labId`, `ttl`, and `assets` derived from it, and
+     with the `exercises` and `finalCheck` of the lab.
+
 PocketBase answers 401 to an expired or revoked token, but a subscription that
 is already open only stops getting events. The regular new login is what
 protects against this.
@@ -57,7 +61,9 @@ protects against this.
    - writes `attempts.expires_at` from `Status.ExpiresAt` once (never
      overwritten on subsequent reconciles);
    - writes `attempts.assets` as a JSON array `[{name, state, status, protocols}]`
-     derived from `Status.Assets` on every reconcile.
-4. On a Delete event, sets `attempts.current_state` to `decommissioned`.
+     derived from `Status.Assets` on every reconcile;
+   - copies `Status.FinalCheck` to `attempts.final_check` once there is one.
+4. On a Delete event, sets `attempts.current_state` to `decommissioned` and
+   copies `Status.FinalCheck` once more.
 5. Deduplication: reconciles with the same `resourceVersion` as the last
    successful sync are skipped to avoid redundant PocketBase writes.

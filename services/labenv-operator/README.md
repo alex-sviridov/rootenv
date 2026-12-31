@@ -21,7 +21,7 @@ The operator works in one namespace and has no cluster-wide permissions. `make m
 
 A virtual machine is ready as soon as it runs. Its console shows the boot and gives a prompt after the `setup` script has succeeded; if the script fails, the machine turns itself off. See [ADR 0003](../../docs/adr/0003-virtual-machines-with-kubevirt.md). A login over SSH before that ends with status 75, which relay-exec understands as "try again", see [ADR 0004](../../docs/adr/0004-ssh-to-virtual-machines.md).
 
-`status.passedExercises` belongs to relay-grader. The operator does not change it.
+`status.passedExercises` and `status.finalCheck` belong to relay-grader. The operator does not change them. It does nothing with `spec.finished` and `spec.finalCheck` either; the CRD only makes sure that a finished lab stays finished, see [ADR 0007](../../docs/adr/0007-final-check.md).
 
 ## Flags
 
