@@ -150,6 +150,29 @@ content:
       ! cmp -s /proc/sys/kernel/random/boot_id /var/lib/first-boot && mountpoint /srv/web
       ```
 
+finalCheck:
+  content: |
+    The machine is checked as you leave it. If it is still booting, wait for the prompt before you finish.
+  checks:
+    - description: lv_web has 3 GiB and lies on both disks
+      scripts:
+        - asset: server-0
+          script: |
+            [ "$(vgs --noheadings -o pv_count vg_data | tr -d ' ')" = 2 ] &&
+            [ "$(lvs --noheadings --nosuffix --units m -o lv_size vg_data/lv_web | tr -d ' ')" = 3072.00 ]
+    - description: The file system at /srv/web uses all of lv_web
+      scripts:
+        - asset: server-0
+          script: |
+            [ "$(findmnt -no SOURCE,FSTYPE -M /srv/web | tr -s ' ')" = "/dev/mapper/vg_data-lv_web xfs" ] &&
+            [ "$(df -BM --output=size /srv/web | tr -dc 0-9)" -gt 2900 ]
+    - description: /etc/fstab has no errors and mounts /srv/web
+      scripts:
+        - asset: server-0
+          script: |
+            findmnt --verify &&
+            findmnt --fstab -M /srv/web
+
 environment:
   duration: 60
   assets:

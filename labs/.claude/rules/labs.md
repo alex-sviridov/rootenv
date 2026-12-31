@@ -23,7 +23,7 @@ labs/definitions/
 Fields: `id` (underscore path), `type=folder`, `title`, `description`, `parent` (id of parent folder, empty if top-level)
 
 ### Lab record (type: lab)
-Fields: `id` (underscore path without extension), `type=lab`, `title`, `description`, `content` (json), `environment` (json), `exercises` (json, never exposed via `labs_userview`), `parent` (id of parent folder)
+Fields: `id` (underscore path without extension), `type=lab`, `title`, `description`, `content` (json), `environment` (json), `exercises` and `final_check` (json, never exposed via `labs_userview`), `final_page` (json, public), `parent` (id of parent folder)
 
 ## Lab YAML Structure
 ```yaml
@@ -35,6 +35,9 @@ content:
   - title: Task Title
     content: |
       Markdown body — may embed ```exercise fenced blocks (see README).
+
+finalCheck:   # optional: content (markdown) and checks (description, scripts); see README
+  checks: [...]
 
 environment:
   duration: 90
@@ -52,7 +55,7 @@ environment:
 ```
 
 ## Rules
-- `meta` and `content` shown to users; `environment` and `exercises` never exposed to frontend
+- `meta` and `content` shown to users; `environment`, `exercises` and `final_check` never exposed to frontend
 - Task order in `content` = sidebar order
 - Each asset in `environment.assets` → one `servers` record per attempt
 - Asset `name` is what relay URLs address (e.g. `/relay/exec/<attemptID>/<assetName>/`), not asset order

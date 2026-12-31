@@ -24,3 +24,9 @@ def test_5_umask(lab):
 umask 027
 touch /tmp/umasktest
 """)
+
+
+def test_final_check(lab):
+    assert lab.final_check() == []
+    lab["server-0"].type("chmod 755 /tmp/labfile")
+    assert lab.final_check() == ["/tmp/labfile belongs to bob:wheel and has mode 750"]
