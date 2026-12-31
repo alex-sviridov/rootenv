@@ -44,6 +44,7 @@ type labEnvironment struct {
 	Spec struct {
 		Assets []struct {
 			Name      string   `json:"name"`
+			Type      string   `json:"type"`
 			User      string   `json:"user"`
 			Protocols []string `json:"protocols"`
 		} `json:"assets"`

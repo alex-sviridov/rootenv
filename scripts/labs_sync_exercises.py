@@ -80,8 +80,10 @@ def validate_exercise_assets(exercises: list[dict], asset_names: set[str]) -> li
     return errors
 
 
-def exercise_type_errors(exercises: list[dict], vm_names: set[str]) -> list[str]:
-    """Check what relay-grader would otherwise silently never pass."""
+def exercise_type_errors(exercises: list[dict], without_ssh: set[str]) -> list[str]:
+    """Check what relay-grader would otherwise silently never pass. `without_ssh`
+    names the virtual machines that do not offer SSH.
+    """
     errors = []
     for ex in exercises:
         where = f"exercise {ex['id']}"
@@ -90,8 +92,8 @@ def exercise_type_errors(exercises: list[dict], vm_names: set[str]) -> list[str]
         if ex["type"] == "check":
             if not ex["asset"]:
                 errors.append(f"{where}: type check needs an asset")
-            if ex["asset"] in vm_names:
-                errors.append(f"{where}: type check does not work with a vm yet")
+            if ex["asset"] in without_ssh:
+                errors.append(f"{where}: type check needs the protocol ssh in a vm")
             if ex["path"] and not ex["path"].startswith("/"):
                 errors.append(f"{where}: path '{ex['path']}' is not absolute")
         elif ex["path"]:

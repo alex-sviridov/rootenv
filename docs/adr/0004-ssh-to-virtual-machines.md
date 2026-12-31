@@ -31,7 +31,7 @@ A VM may offer the protocol `ssh` next to `console`. relay-exec logs in over SSH
 ### Key
 
 - There is one Ed25519 key per installation. The chart creates it like the passwords. relay-exec logs in with it, the operator derives the public part, and only that part gets into a machine.
-- The public key is in `/etc/ssh/rootenv/<user>`, outside the home directory, and allows a terminal and nothing else.
+- The public key is in `/etc/ssh/rootenv/<user>`, outside the home directory. It allows a terminal and, for the checks of [ADR 0005](0005-exercises-that-check-the-server.md), a script as root, and nothing else.
 - Every machine accepts the same key, so the relay also names the machine it wants, `a-<attempt>-<asset>`, and a machine with another name refuses. Without this, a terminal that reconnects could end up in the lab of another user: DNS answers are cached, and addresses are used again.
 - The relay does not check host keys: a machine creates its own at boot. What remains is a student who replaces sshd in their own machine and then gets the address of a deleted one. They could show a false terminal to its owner, but never get into another machine.
 

@@ -20,9 +20,9 @@ import (
 // localRunner runs commands on this machine instead of a lab server.
 type localRunner struct{ ended chan struct{} }
 
-func (l localRunner) Run(ctx context.Context, _ Target, command []string, stdin io.Reader, stdout io.Writer) error {
+func (l localRunner) Run(ctx context.Context, _ Target, stdin io.Reader, stdout io.Writer) error {
 	defer close(l.ended)
-	cmd := osexec.Command(command[0], command[1:]...)
+	cmd := osexec.Command("/bin/sh")
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		return err
@@ -61,7 +61,7 @@ func serveChecks(t *testing.T, runner Runner, ready bool, passed []string, exerc
 	t.Cleanup(api.Close)
 	mux := http.NewServeMux()
 	mux.Handle("GET /checks/{attempt}/{asset}", &Checks{
-		Namespace: "ns", Labs: &LabEnvironments{host: api.URL, client: api.Client()}, Runner: runner,
+		Namespace: "ns", Labs: &LabEnvironments{host: api.URL, client: api.Client()}, Containers: runner,
 	})
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
@@ -153,7 +153,7 @@ func TestChecks_follow_a_file(t *testing.T) {
 // floodRunner prints without end, also after it has returned, as client-go may do.
 type floodRunner struct{ stopped chan struct{} }
 
-func (f floodRunner) Run(ctx context.Context, _ Target, _ []string, _ io.Reader, stdout io.Writer) error {
+func (f floodRunner) Run(ctx context.Context, _ Target, _ io.Reader, stdout io.Writer) error {
 	go func() {
 		defer close(f.stopped)
 		for {
@@ -187,7 +187,7 @@ func TestChecks_limit_the_output(t *testing.T) {
 
 type noRunner struct{ t *testing.T }
 
-func (n noRunner) Run(context.Context, Target, []string, io.Reader, io.Writer) error {
+func (n noRunner) Run(context.Context, Target, io.Reader, io.Writer) error {
 	n.t.Error("nothing should run")
 	return nil
 }
@@ -214,6 +214,62 @@ func TestChecks_do_not_run(t *testing.T) {
 			_ = resp.Body.Close()
 			if resp.StatusCode != c.status {
 				t.Errorf("status %d, want %d", resp.StatusCode, c.status)
+			}
+		})
+	}
+}
+
+type namedRunner struct {
+	name string
+	err  error
+}
+
+func (n namedRunner) Run(_ context.Context, _ Target, _ io.Reader, stdout io.Writer) error {
+	if n.err == nil {
+		_, _ = io.WriteString(stdout, n.name)
+	}
+	return n.err
+}
+
+func TestChecks_choose_the_way_into_the_server(t *testing.T) {
+	const lab = `{
+		"spec": {
+			"assets": [{"name": "main"}, {"name": "machine", "type": "vm"}],
+			"exercises": [
+				{"id": "1.1", "type": "check", "asset": "main", "template": "true"},
+				{"id": "1.2", "type": "check", "asset": "machine", "template": "true"}
+			]
+		},
+		"status": {"assets": [{"name": "main", "ready": true}, {"name": "machine", "ready": true}]}
+	}`
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, lab)
+	}))
+	defer api.Close()
+
+	for name, c := range map[string]struct {
+		machines Runner
+		asset    string
+		status   int
+		body     string
+	}{
+		"exec into a container":           {namedRunner{name: "ssh"}, "main", http.StatusOK, "exec"},
+		"ssh into a machine":              {namedRunner{name: "ssh"}, "machine", http.StatusOK, "ssh"},
+		"a machine that is still booting": {namedRunner{err: errNotReady}, "machine", http.StatusOK, ""},
+		"no key for machines":             {nil, "machine", http.StatusNotImplemented, "virtual machines are not enabled\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			checks := &Checks{
+				Namespace: "ns", Labs: &LabEnvironments{host: api.URL, client: api.Client()},
+				Containers: namedRunner{name: "exec"}, Machines: c.machines,
+			}
+			r := httptest.NewRequest(http.MethodGet, "/", nil)
+			r.SetPathValue("attempt", "x1")
+			r.SetPathValue("asset", c.asset)
+			w := httptest.NewRecorder()
+			checks.ServeHTTP(w, r)
+			if w.Code != c.status || w.Body.String() != c.body {
+				t.Errorf("got %d %q, want %d %q", w.Code, w.Body, c.status, c.body)
 			}
 		})
 	}

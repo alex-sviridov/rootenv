@@ -137,8 +137,11 @@ def validate_lab(path: Path) -> bool:
                         exercises = extract_exercises(content)
                         asset_names = {a.get("name") for a in assets if isinstance(a, dict)}
                         errors.extend(validate_exercise_assets(exercises, asset_names))
-                        vm_names = {a.get("name") for a in assets if isinstance(a, dict) and a.get("type") == "vm"}
-                        errors.extend(exercise_type_errors(exercises, vm_names))
+                        without_ssh = {
+                            a.get("name") for a in assets
+                            if isinstance(a, dict) and a.get("type") == "vm" and "ssh" not in (a.get("protocols") or [])
+                        }
+                        errors.extend(exercise_type_errors(exercises, without_ssh))
                     except ValueError as e:
                         errors.append(f"exercise parse error: {e}")
         except yaml.YAMLError as e:

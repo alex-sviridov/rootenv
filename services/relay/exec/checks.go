@@ -20,19 +20,23 @@ var checkFunctions string
 // maxCheckOutput is plenty for the IDs. The student is root in the server and may print anything.
 const maxCheckOutput = 4 * 1024
 
-// Runner runs a command in a lab server until it ends or ctx is cancelled.
+// Runner runs a script from stdin with /bin/sh in a lab server until it ends or ctx is cancelled.
 type Runner interface {
-	Run(ctx context.Context, target Target, command []string, stdin io.Reader, stdout io.Writer) error
+	Run(ctx context.Context, target Target, stdin io.Reader, stdout io.Writer) error
 }
+
+// errNotReady tells that a server does not accept scripts yet.
+var errNotReady = errors.New("the server is not ready")
 
 // Checks runs the "check" exercises of a server and answers with the IDs of those that pass, one
 // per line, until the client disconnects. There is no authentication, so a NetworkPolicy must
 // allow only relay-grader to connect. The scripts come from the LabEnvironment, never from the
 // client.
 type Checks struct {
-	Namespace string
-	Labs      *LabEnvironments
-	Runner    Runner
+	Namespace  string
+	Labs       *LabEnvironments
+	Containers Runner
+	Machines   Runner // nil without an SSH key
 }
 
 func (c *Checks) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -61,25 +65,33 @@ func (c *Checks) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if len(exercises) == 0 {
 		return
 	}
-
-	script := checkScript(exercises)
-	stdin, stdinW := io.Pipe()
-	defer func() { _ = stdinW.Close() }()
-	go func() { _, _ = io.WriteString(stdinW, script) }() // stays open: the end of stdin stops the script
+	runner := c.Containers
+	if env.isMachine(target.Asset) {
+		runner = c.Machines
+	}
+	if runner == nil {
+		log.Error("checks of a virtual machine need an SSH key")
+		http.Error(w, "virtual machines are not enabled", http.StatusNotImplemented)
+		return
+	}
 
 	// The script goes through stdin because arguments are visible to everyone in the server.
-	command := []string{"/bin/sh", "-c", fmt.Sprintf(`eval "$(head -c %d)"`, len(script))}
-	log.Info("checks started", "exercises", len(exercises))
+	stdin, stdinW := io.Pipe()
+	defer func() { _ = stdinW.Close() }()
+	go func() { _, _ = io.WriteString(stdinW, checkScript(exercises)) }() // stays open: the end of stdin stops the script
+
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	// The Runner may still write after it has returned, so it must not get the response itself.
 	stdout, stdoutW := io.Pipe()
 	defer func() { _ = stdout.Close() }()
-	go func() { _ = stdoutW.CloseWithError(c.Runner.Run(ctx, target, command, stdin, stdoutW)) }()
+	go func() { _ = stdoutW.CloseWithError(runner.Run(ctx, target, stdin, stdoutW)) }()
 	n, err := io.Copy(flushWriter{w}, io.LimitReader(stdout, maxCheckOutput))
 	switch {
 	case n == maxCheckOutput:
 		log.Warn("checks stopped: too much output")
+	case errors.Is(err, errNotReady):
+		log.Debug("checks have to wait", "err", err) // relay-grader tries again every two seconds
 	case err != nil && r.Context().Err() == nil:
 		log.Warn("checks failed", "err", err)
 	default:
@@ -91,6 +103,15 @@ func (e *labEnvironment) ready(asset string) bool {
 	for _, a := range e.Status.Assets {
 		if a.Name == asset {
 			return a.Ready
+		}
+	}
+	return false
+}
+
+func (e *labEnvironment) isMachine(asset string) bool {
+	for _, a := range e.Spec.Assets {
+		if a.Name == asset {
+			return a.Type == "vm"
 		}
 	}
 	return false
@@ -117,9 +138,9 @@ func checkScript(exercises []exercise) string {
 	}
 	return checkFunctions +
 		"checks() {\n" + checks.String() + "}\n" +
-		"watch" + paths.String() + " &\n" +
-		"cat > /dev/null\n" + // until relay-exec disconnects
-		"kill $!\n"
+		// The shell reads the braces as a whole, so cat cannot take the rest of the script. It
+		// waits until relay-exec disconnects.
+		"{\nwatch" + paths.String() + " &\ncat > /dev/null\nkill $!\n}\n"
 }
 
 func shellQuote(s string) string {
