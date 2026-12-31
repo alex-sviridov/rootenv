@@ -81,6 +81,14 @@ spec:
                       description: Disk is the ephemeral-storage limit for this asset
                         (protects the host from disk exhaustion), e.g. "2Gi".
                       type: string
+                    extraDisks:
+                      description: |-
+                        ExtraDisks are the sizes of additional empty disks of a vm, e.g. ["2Gi", "2Gi"]. The guest sees
+                        them as /dev/vdb, /dev/vdc and so on. They add to the ephemeral-storage limit.
+                      items:
+                        type: string
+                      maxItems: 4
+                      type: array
                     image:
                       description: |-
                         Image specifies the lab image name. labenv-operator resolves it against the lab-images
@@ -140,6 +148,8 @@ spec:
                       ''ssh'']) == (self.type == ''vm''))'
                   - message: only a vm has a user
                     rule: '!has(self.user) || self.type == ''vm'''
+                  - message: only a vm has extra disks
+                    rule: '!has(self.extraDisks) || self.type == ''vm'''
                 maxItems: 10
                 type: array
                 x-kubernetes-list-map-keys:

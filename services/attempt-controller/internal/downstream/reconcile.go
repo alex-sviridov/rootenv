@@ -46,6 +46,7 @@ type Asset struct {
 	CPU            string   `json:"cpu"`
 	Memory         string   `json:"memory"`
 	Disk           string   `json:"disk"`
+	ExtraDisks     []string `json:"extraDisks"`
 	User           string   `json:"user"`
 	Setup          string   `json:"setup"`
 	RelayProtocols []string `json:"protocols"`
@@ -96,6 +97,9 @@ func (r *Reconciler) toLabEnvironment(a Attempt) *unstructured.Unstructured {
 		}
 		if assetItem.User != "" { // same
 			asset["user"] = assetItem.User
+		}
+		if len(assetItem.ExtraDisks) > 0 { // the CRD accepts the field only for a vm
+			asset["extraDisks"] = assetItem.ExtraDisks
 		}
 		assets = append(assets, asset)
 	}

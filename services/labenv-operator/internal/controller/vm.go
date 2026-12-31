@@ -99,6 +99,10 @@ func newVM(
 	if err != nil {
 		return nil, err
 	}
+	extraDisks, err := extraDiskSizes(asset)
+	if err != nil {
+		return nil, err
+	}
 
 	name := podName(env, asset.Name)
 	cpu, memory := limits[corev1.ResourceCPU], limits[corev1.ResourceMemory]
@@ -120,10 +124,7 @@ func newVM(
 					// Keeps the output of a failed setup script in the pod's log.
 					LogSerialConsole: new(true),
 					Rng:              &kubevirtv1.Rng{},
-					Disks: []kubevirtv1.Disk{
-						{Name: "root", DiskDevice: virtio},
-						{Name: "cloud-init", DiskDevice: virtio},
-					},
+					Disks:            []kubevirtv1.Disk{{Name: "root", DiskDevice: virtio}},
 					// The machine stays behind the pod's address, so the network policy and
 					// the Service work as they do for pods.
 					Interfaces: []kubevirtv1.Interface{{
@@ -136,16 +137,31 @@ func newVM(
 				Name: "default",
 				Pod:  &kubevirtv1.PodNetwork{},
 			}},
-			Volumes: []kubevirtv1.Volume{
-				{Name: "root",
-					ContainerDisk: &kubevirtv1.ContainerDiskSource{Image: image, ImagePullPolicy: corev1.PullIfNotPresent}},
-				{Name: "cloud-init",
-					CloudInitNoCloud: &kubevirtv1.CloudInitNoCloudSource{
-						UserDataSecretRef: &corev1.LocalObjectReference{Name: name},
-					}},
-			},
+			Volumes: []kubevirtv1.Volume{{
+				Name: "root",
+				ContainerDisk: &kubevirtv1.ContainerDiskSource{
+					Image: image, ImagePullPolicy: corev1.PullIfNotPresent,
+				},
+			}},
 		},
 	}
+	addDisk := func(disk kubevirtv1.Disk, source kubevirtv1.VolumeSource) {
+		vm.Spec.Domain.Devices.Disks = append(vm.Spec.Domain.Devices.Disks, disk)
+		vm.Spec.Volumes = append(vm.Spec.Volumes, kubevirtv1.Volume{Name: disk.Name, VolumeSource: source})
+	}
+	// The guest names the disks in this order: the extra ones start at /dev/vdb.
+	for i, size := range extraDisks {
+		disk := fmt.Sprintf("extra-%d", i+1)
+		// LVM remembers a disk by its serial number.
+		addDisk(kubevirtv1.Disk{Name: disk, Serial: disk, DiskDevice: virtio},
+			kubevirtv1.VolumeSource{EmptyDisk: &kubevirtv1.EmptyDiskSource{Capacity: size}})
+	}
+	// Read-only, because it looks like one more disk to practice on.
+	addDisk(kubevirtv1.Disk{Name: "cloud-init",
+		Disk: &kubevirtv1.DiskTarget{Bus: kubevirtv1.DiskBusVirtio, ReadOnly: true},
+	}, kubevirtv1.VolumeSource{CloudInitNoCloud: &kubevirtv1.CloudInitNoCloudSource{
+		UserDataSecretRef: &corev1.LocalObjectReference{Name: name},
+	}})
 	vm.Labels["rootenv.io/asset"] = asset.Name
 	return vm, nil
 }

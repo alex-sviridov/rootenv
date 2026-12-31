@@ -20,6 +20,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -372,6 +373,49 @@ var _ = Describe("LabEnvironment operator", Ordered, func() {
 		Expect(config.BootCmd[0]).To(HavePrefix("LAB_USER='root'\n"))
 		Expect(config.BootCmd[0]).NotTo(ContainSubstring("ssh"))
 	})
+
+	It("adds empty disks between the system disk and cloud-init", func() {
+		server := vmAsset("server-0")
+		server.ExtraDisks = []string{"2Gi", "3Gi"}
+		vm, err := newVM(newEnv("disks1", server), server, "cluster.test")
+		Expect(err).NotTo(HaveOccurred())
+
+		names := make([]string, 0, 4)
+		for i, disk := range vm.Spec.Domain.Devices.Disks {
+			Expect(vm.Spec.Volumes[i].Name).To(Equal(disk.Name))
+			names = append(names, disk.Name)
+		}
+		Expect(names).To(Equal([]string{"root", "extra-1", "extra-2", "cloud-init"}))
+		Expect(vm.Spec.Domain.Devices.Disks[1].Serial).To(Equal("extra-1"))
+		Expect(vm.Spec.Volumes[1].EmptyDisk.Capacity.String()).To(Equal("2Gi"))
+		Expect(vm.Spec.Domain.Devices.Disks[3].Disk.ReadOnly).To(BeTrue())
+		Expect(vm.Spec.Domain.Resources.Limits.StorageEphemeral().String()).To(Equal("10Gi"))
+	})
+
+	DescribeTable("checks extra disks", func(name string, asset labv1alpha1.Asset, count int, valid bool) {
+		asset.ExtraDisks = slices.Repeat([]string{"512Mi"}, count)
+		err := k8sClient.Create(ctx, newEnv(name, asset))
+		if valid {
+			Expect(err).NotTo(HaveOccurred())
+		} else {
+			Expect(apierrors.IsInvalid(err)).To(BeTrue())
+		}
+	},
+		Entry("of a vm", "disks2", vmAsset("main"), 4, true),
+		Entry("of a container", "disks3", asset("main"), 1, false),
+		Entry("too many", "disks4", vmAsset("main"), 5, false),
+	)
+
+	DescribeTable("refuses an extra disk without a usable size", func(size string) {
+		server := vmAsset("main")
+		server.ExtraDisks = []string{size}
+		_, err := assetLimits(server)
+		Expect(err).To(MatchError(ContainSubstring("invalid size of an extra disk")))
+	},
+		Entry("not a size", "big"),
+		Entry("negative", "-1Gi"),
+		Entry("too small", "1Ki"),
+	)
 
 	It("lets relay-exec log in over SSH as the user of the lab", func() {
 		server := vmAsset("server-0")

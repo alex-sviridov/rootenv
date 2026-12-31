@@ -158,5 +158,30 @@ func assetLimits(asset labv1alpha1.Asset) (corev1.ResourceList, error) {
 		}
 		limits[name] = quantity
 	}
+	extraDisks, err := extraDiskSizes(asset)
+	if err != nil {
+		return nil, err
+	}
+	// KubeVirt does not count them. A guest that fills its disks would be evicted.
+	storage := limits[corev1.ResourceEphemeralStorage]
+	for _, size := range extraDisks {
+		storage.Add(size)
+	}
+	limits[corev1.ResourceEphemeralStorage] = storage
 	return limits, nil
+}
+
+// minExtraDisk is the smallest disk that KubeVirt can create.
+var minExtraDisk = resource.MustParse("1Mi")
+
+func extraDiskSizes(asset labv1alpha1.Asset) ([]resource.Quantity, error) {
+	var sizes []resource.Quantity
+	for _, value := range asset.ExtraDisks {
+		size, err := resource.ParseQuantity(value)
+		if err != nil || size.Cmp(minExtraDisk) < 0 {
+			return nil, fmt.Errorf("asset %s: invalid size of an extra disk %q", asset.Name, value)
+		}
+		sizes = append(sizes, size)
+	}
+	return sizes, nil
 }
