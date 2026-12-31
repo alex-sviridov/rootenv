@@ -208,11 +208,16 @@ content:
       ## Упражнения
 
       ```exercise
-      description: Подписать host-ключ bastion и показать сертификат
-      type: term
+      description: Подписать host-ключ bastion для имён bastion и bastion.lab
+      type: check
       asset: ca-host
+      path: /tmp/bastion_host_key-cert.pub
       template:
-      Key ID: "bastion-host-2026"[\s\S]*bastion\.lab
+      cert=$(ssh-keygen -L -f /tmp/bastion_host_key-cert.pub) &&
+      echo "$cert" | grep -q 'host certificate' &&
+      echo "$cert" | grep -q 'Key ID: "bastion-host-2026"' &&
+      echo "$cert" | grep -qx ' *bastion' &&
+      echo "$cert" | grep -qx ' *bastion\.lab'
       ```
 
 
@@ -406,11 +411,12 @@ content:
       ## Упражнения
 
       ```exercise
-      description: Создать user CA и показать его отпечаток
-      type: term
+      description: Создать user CA в /etc/ssh-ca/user_ca
+      type: check
       asset: ca-host
+      path: /etc/ssh-ca/user_ca.pub
       template:
-      SHA256:\S+ user CA \(ED25519\)
+      ssh-keygen -l -f /etc/ssh-ca/user_ca.pub | grep -q '(ED25519)'
       ```
 
 
@@ -959,11 +965,12 @@ content:
       ## Упражнения
 
       ```exercise
-      description: Сертификат 1001 отозван
-      type: term
+      description: Сертификат 1001 отозван в /etc/ssh-ca/krl
+      type: check
       asset: ca-host
+      path: /etc/ssh-ca/krl
       template:
-      REVOKED
+      ssh-keygen -Q -f /etc/ssh-ca/krl /tmp/engineer_key-cert.pub | grep -q REVOKED
       ```
 
       ```exercise
@@ -1050,9 +1057,11 @@ content:
 
       ```exercise
       description: Файл нового сотрудника лежит на app-1
-      type: term
+      type: check
+      asset: app-1
+      path: /home/appuser/hello-from-newhire.txt
       template:
-      cat \S*hello-from-newhire\.txt[\s\S]*\nhello from newhire
+      grep -qx 'hello from newhire' /home/appuser/hello-from-newhire.txt
       ```
 
       ```exercise
