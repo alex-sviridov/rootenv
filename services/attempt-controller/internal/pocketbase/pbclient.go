@@ -45,12 +45,13 @@ type AttemptRecord struct {
 		Lab struct {
 			Environment json.RawMessage `json:"environment"`
 			Exercises   json.RawMessage `json:"exercises"`
+			FinalCheck  json.RawMessage `json:"final_check"`
 		} `json:"lab"`
 	} `json:"expand"`
 }
 
 // ToAttempt converts the PocketBase JSON record into the controller's domain
-// type. Environment and Exercises JSON are parsed here; if parsing fails the
+// type. The JSON fields of the lab are parsed here; if parsing fails the
 // returned error describes a malformed or missing field.
 func (r AttemptRecord) ToAttempt() (downstream.Attempt, error) {
 	var env downstream.EnvironmentSpec
@@ -65,6 +66,12 @@ func (r AttemptRecord) ToAttempt() (downstream.Attempt, error) {
 			return downstream.Attempt{}, fmt.Errorf("attempt %s: parse exercises: %w", r.ID, err)
 		}
 	}
+	var finalCheck []any
+	if len(r.Expand.Lab.FinalCheck) > 0 {
+		if err := json.Unmarshal(r.Expand.Lab.FinalCheck, &finalCheck); err != nil {
+			return downstream.Attempt{}, fmt.Errorf("attempt %s: parse final_check: %w", r.ID, err)
+		}
+	}
 	return downstream.Attempt{
 		ID:           r.ID,
 		UserID:       r.UserId,
@@ -73,6 +80,7 @@ func (r AttemptRecord) ToAttempt() (downstream.Attempt, error) {
 		DesiredState: r.DesiredState,
 		Environment:  env,
 		Exercises:    exercises,
+		FinalCheck:   finalCheck,
 	}, nil
 }
 

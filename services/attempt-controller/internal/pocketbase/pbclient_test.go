@@ -196,6 +196,7 @@ func TestListActiveAttemptsIncludesLabEnvironment(t *testing.T) {
 								"duration": 30,
 								"assets":   []map[string]any{{"name": "server-0"}},
 							},
+							"final_check": []map[string]any{{"id": "1"}},
 						},
 					},
 				},
@@ -219,6 +220,9 @@ func TestListActiveAttemptsIncludesLabEnvironment(t *testing.T) {
 	}
 	if attempts[0].Environment.Duration != 30 {
 		t.Errorf("environment duration = %v, want 30", attempts[0].Environment.Duration)
+	}
+	if len(attempts[0].FinalCheck) != 1 {
+		t.Errorf("final check = %v", attempts[0].FinalCheck)
 	}
 }
 

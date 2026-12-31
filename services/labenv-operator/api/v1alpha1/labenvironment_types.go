@@ -24,6 +24,7 @@ import (
 // NOTE: json tags are required.  Any new fields you add must have json tags for the fields to be serialized.
 
 // LabEnvironmentSpec defines the desired state of LabEnvironment
+// +kubebuilder:validation:XValidation:rule="!has(oldSelf.finished) || !oldSelf.finished || (has(self.finished) && self.finished)",message="a finished lab cannot be continued"
 type LabEnvironmentSpec struct {
 	// OwnerId is the ID of the user who owns this lab environment.
 	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9](?:[-A-Za-z0-9_.]*[A-Za-z0-9])?$`
@@ -45,6 +46,13 @@ type LabEnvironmentSpec struct {
 	Assets []Asset `json:"assets"`
 	// Exercises is a list of gradeable exercises extracted from the lab's task markdown.
 	Exercises []Exercise `json:"exercises,omitempty"`
+	// FinalCheck lists what is checked once after the user has finished the lab.
+	// +listType=map
+	// +listMapKey=id
+	FinalCheck []FinalCheck `json:"finalCheck,omitempty"`
+	// Finished means that the user has ended the work: relay-exec closes the terminals, and
+	// relay-grader runs the final check. It cannot be taken back.
+	Finished bool `json:"finished,omitempty"`
 }
 
 // Asset types.
@@ -119,6 +127,24 @@ type Exercise struct {
 	Template string `json:"template"`
 }
 
+// FinalCheck is one line of the final check. It passes when all of its scripts succeed.
+type FinalCheck struct {
+	// ID identifies this check within the lab.
+	ID string `json:"id"`
+	// Description is shown to the user after finishing.
+	Description string `json:"description"`
+	// Scripts run one after another in each asset.
+	// +kubebuilder:validation:MinItems=1
+	Scripts []FinalScript `json:"scripts"`
+}
+
+// FinalScript is a shell script that relay-exec runs in an asset, as root in a vm and as the
+// image's user in a container.
+type FinalScript struct {
+	Asset  string `json:"asset"`
+	Script string `json:"script"`
+}
+
 // LabEnvironmentStatus defines the observed state of LabEnvironment.
 type LabEnvironmentStatus struct {
 	// INSERT ADDITIONAL STATUS FIELD - define observed state of cluster
@@ -163,6 +189,30 @@ type LabEnvironmentStatus struct {
 	// +listType=set
 	// +optional
 	PassedExercises []string `json:"passedExercises,omitempty"`
+
+	// FinalCheck is the progress and the result of the final check. It is written by
+	// relay-grader; the operator must not change it.
+	// +optional
+	FinalCheck *FinalCheckStatus `json:"finalCheck,omitempty"`
+}
+
+// FinalCheckStatus is copied to the attempt in PocketBase, where the user sees it.
+type FinalCheckStatus struct {
+	// +kubebuilder:validation:Enum=running;finished
+	State string `json:"state"`
+	// StartedAt limits how long relay-grader waits for servers that do not answer.
+	StartedAt metav1.Time `json:"startedAt"`
+	// +optional
+	Checks []FinalCheckResult `json:"checks,omitempty"`
+}
+
+// FinalCheckResult is the result of one FinalCheck.
+type FinalCheckResult struct {
+	ID          string `json:"id"`
+	Description string `json:"description"`
+	// State is "unreachable" when a server did not answer in time. This counts as not passed.
+	// +kubebuilder:validation:Enum=checking;passed;failed;unreachable
+	State string `json:"state"`
 }
 
 type AssetStatus struct {

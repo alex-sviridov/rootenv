@@ -48,6 +48,7 @@ func (r *Reconciler) ReconcileLabEnv(ctx context.Context, obj *unstructured.Unst
 		"current_state": phaseToState(phase),
 		"assets":        buildAssets(status),
 	}
+	copyFinalCheck(obj, patch)
 
 	if !r.expiresAtWritten[id] {
 		expiresAt, _, _ := unstructured.NestedString(obj.Object, "status", "expiresAt")
@@ -74,12 +75,22 @@ func (r *Reconciler) ReconcileLabEnv(ctx context.Context, obj *unstructured.Unst
 	log.Printf("upstream: attempt %s: synced phase=%s", id, phase)
 }
 
-// ReconcileDelete handles a Delete event — sets current_state to decommissioned.
+// copyFinalCheck leaves the field alone as long as there is no result: it tells that the lab has
+// a final check.
+func copyFinalCheck(obj *unstructured.Unstructured, patch map[string]any) {
+	if result, ok, _ := unstructured.NestedMap(obj.Object, "status", "finalCheck"); ok {
+		patch["final_check"] = result
+	}
+}
+
+// ReconcileDelete handles a Delete event — sets current_state to decommissioned. It also copies
+// the final check, in case PocketBase could not be reached when it changed.
 func (r *Reconciler) ReconcileDelete(ctx context.Context, obj *unstructured.Unstructured) {
 	id := obj.GetName()
 	delete(r.lastRV, id)
 	delete(r.expiresAtWritten, id)
 	patch := map[string]any{"current_state": "decommissioned", "desired_state": "decommissioned"}
+	copyFinalCheck(obj, patch)
 	if err := r.pb.PatchAttempt(ctx, id, patch); err != nil {
 		log.Printf("upstream: attempt %s: delete patch failed: %v", id, err)
 		return

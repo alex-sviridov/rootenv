@@ -3,6 +3,7 @@ package downstream
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"testing"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -172,6 +173,63 @@ func TestReconcileAttemptDecommissionedDeletesLabEnvironment(t *testing.T) {
 	_, err := dyn.Resource(k8s.LabEnvironmentGVR).Namespace(testNamespace).Get(context.Background(), "a1", metav1.GetOptions{})
 	if err == nil {
 		t.Error("expected LabEnvironment to be deleted, but it still exists")
+	}
+}
+
+func TestToLabEnvironmentFinalCheck(t *testing.T) {
+	r, _, _ := newReconcilerWithFake()
+	checks := []any{map[string]any{"id": "1", "description": "d", "scripts": []any{map[string]any{"asset": "server-0", "script": "true"}}}}
+	spec := r.toLabEnvironment(Attempt{ID: "a1", FinalCheck: checks}).Object["spec"].(map[string]any)
+	if !reflect.DeepEqual(spec["finalCheck"], checks) {
+		t.Errorf("finalCheck = %v", spec["finalCheck"])
+	}
+	spec = r.toLabEnvironment(Attempt{ID: "a1"}).Object["spec"].(map[string]any)
+	if got, ok := spec["finalCheck"]; ok {
+		t.Errorf("finalCheck = %v, want none", got)
+	}
+}
+
+func TestReconcileAttemptFinished(t *testing.T) {
+	r, dyn, pb := newReconcilerWithFake()
+	existing := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "lab.rootenv.io/v1alpha1",
+		"kind":       "LabEnvironment",
+		"metadata":   map[string]any{"name": "a1", "namespace": testNamespace},
+		"spec":       map[string]any{"labId": "lab"},
+	}}
+	if err := dyn.Tracker().Create(k8s.LabEnvironmentGVR, existing, testNamespace); err != nil {
+		t.Fatalf("Tracker().Create: %v", err)
+	}
+
+	r.ReconcileAttempt(context.Background(), Attempt{ID: "a1", LabID: "changed", DesiredState: DesiredStateFinished})
+
+	obj, err := dyn.Resource(k8s.LabEnvironmentGVR).Namespace(testNamespace).Get(context.Background(), "a1", metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("Get LabEnvironment a1: %v", err)
+	}
+	want := map[string]any{"labId": "lab", "finished": true}
+	if !reflect.DeepEqual(obj.Object["spec"], want) {
+		t.Errorf("spec = %v, want %v", obj.Object["spec"], want)
+	}
+	if len(pb.patched) != 0 {
+		t.Errorf("PocketBase patched with %v", pb.patched)
+	}
+}
+
+func TestReconcileAttemptFinishedDoesNotCreateAnExpiredLab(t *testing.T) {
+	r, dyn, pb := newReconcilerWithFake()
+	applyAsCreateOrUpdate(dyn)
+
+	r.ReconcileAttempt(context.Background(), Attempt{ID: "gone", DesiredState: DesiredStateFinished})
+
+	if _, err := dyn.Tracker().Get(k8s.LabEnvironmentGVR, testNamespace, "gone"); err == nil {
+		t.Error("the LabEnvironment was created again")
+	}
+	// Both, or the attempt would be resynced forever.
+	for _, field := range []string{"current_state", "desired_state"} {
+		if got := pb.patched["gone"][field]; got != DesiredStateDecommissioned {
+			t.Errorf("%s = %v", field, got)
+		}
 	}
 }
 

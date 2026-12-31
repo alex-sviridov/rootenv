@@ -7,10 +7,14 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/dynamic"
 )
 
-const DesiredStateDecommissioned = "decommissioned"
+const (
+	DesiredStateFinished       = "finished"
+	DesiredStateDecommissioned = "decommissioned"
+)
 
 // PocketBaseClient is the subset of the PocketBase HTTP client that the
 // Reconciler needs. Keeping it narrow here means upstream sync can add its own
@@ -32,6 +36,7 @@ type Attempt struct {
 	DecommissionReason string
 	Environment        EnvironmentSpec
 	Exercises          []Exercise
+	FinalCheck         []any // passed on as it is; labs-sync.py and the CRD validate it
 }
 
 type EnvironmentSpec struct {
@@ -117,6 +122,17 @@ func (r *Reconciler) toLabEnvironment(a Attempt) *unstructured.Unstructured {
 		}
 		exercises = append(exercises, exercise)
 	}
+	spec := map[string]any{
+		"ownerId":   a.UserID,
+		"ownerName": a.UserName,
+		"labId":     a.LabID,
+		"ttl":       a.Environment.Duration,
+		"assets":    assets,
+		"exercises": exercises,
+	}
+	if len(a.FinalCheck) > 0 {
+		spec["finalCheck"] = a.FinalCheck
+	}
 	return &unstructured.Unstructured{
 		Object: map[string]any{
 			"apiVersion": "lab.rootenv.io/v1alpha1",
@@ -124,14 +140,7 @@ func (r *Reconciler) toLabEnvironment(a Attempt) *unstructured.Unstructured {
 			"metadata": map[string]any{
 				"name": a.ID,
 			},
-			"spec": map[string]any{
-				"ownerId":   a.UserID,
-				"ownerName": a.UserName,
-				"labId":     a.LabID,
-				"ttl":       a.Environment.Duration,
-				"assets":    assets,
-				"exercises": exercises,
-			},
+			"spec": spec,
 		},
 	}
 }
@@ -153,6 +162,10 @@ func (r *Reconciler) ReconcileAttempt(ctx context.Context, a Attempt) {
 		}
 		return
 	}
+	if a.DesiredState == DesiredStateFinished {
+		r.finish(ctx, a.ID)
+		return
+	}
 
 	obj := r.toLabEnvironment(a)
 	_, err := r.labEnvs.Apply(ctx, a.ID, obj, metav1.ApplyOptions{
@@ -164,6 +177,25 @@ func (r *Reconciler) ReconcileAttempt(ctx context.Context, a Attempt) {
 		return
 	}
 	log.Printf("attempt %s: applied LabEnvironment", a.ID)
+}
+
+// finish only patches: applying would create a lab again that has expired meanwhile.
+func (r *Reconciler) finish(ctx context.Context, id string) {
+	_, err := r.labEnvs.Patch(ctx, id, types.MergePatchType, []byte(`{"spec":{"finished":true}}`), metav1.PatchOptions{})
+	if apierrors.IsNotFound(err) {
+		patch := map[string]any{"current_state": DesiredStateDecommissioned, "desired_state": DesiredStateDecommissioned}
+		if err := r.pb.PatchAttempt(ctx, id, patch); err != nil {
+			log.Printf("attempt %s: failed to mark decommissioned: %v", id, err)
+			return
+		}
+		log.Printf("attempt %s: finished, but the LabEnvironment is gone, marked decommissioned", id)
+		return
+	}
+	if err != nil {
+		log.Printf("attempt %s: failed to finish LabEnvironment: %v", id, err)
+		return
+	}
+	log.Printf("attempt %s: finished", id)
 }
 
 func (r *Reconciler) ResyncAttempts(ctx context.Context) {

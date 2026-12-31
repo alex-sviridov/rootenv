@@ -199,6 +199,50 @@ spec:
                   - type
                   type: object
                 type: array
+              finalCheck:
+                description: FinalCheck lists what is checked once after the user
+                  has finished the lab.
+                items:
+                  description: FinalCheck is one line of the final check. It passes
+                    when all of its scripts succeed.
+                  properties:
+                    description:
+                      description: Description is shown to the user after finishing.
+                      type: string
+                    id:
+                      description: ID identifies this check within the lab.
+                      type: string
+                    scripts:
+                      description: Scripts run one after another in each asset.
+                      items:
+                        description: |-
+                          FinalScript is a shell script that relay-exec runs in an asset, as root in a vm and as the
+                          image's user in a container.
+                        properties:
+                          asset:
+                            type: string
+                          script:
+                            type: string
+                        required:
+                        - asset
+                        - script
+                        type: object
+                      minItems: 1
+                      type: array
+                  required:
+                  - description
+                  - id
+                  - scripts
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - id
+                x-kubernetes-list-type: map
+              finished:
+                description: |-
+                  Finished means that the user has ended the work: relay-exec closes the terminals, and
+                  relay-grader runs the final check. It cannot be taken back.
+                type: boolean
               labId:
                 description: LabId identifies which lab definition to provision.
                 maxLength: 63
@@ -224,6 +268,10 @@ spec:
             - labId
             - ownerId
             type: object
+            x-kubernetes-validations:
+            - message: a finished lab cannot be continued
+              rule: '!has(oldSelf.finished) || !oldSelf.finished || (has(self.finished)
+                && self.finished)'
           status:
             description: status defines the observed state of LabEnvironment
             properties:
@@ -323,6 +371,48 @@ spec:
                   scheduled to expire and be automatically deleted.
                 format: date-time
                 type: string
+              finalCheck:
+                description: |-
+                  FinalCheck is the progress and the result of the final check. It is written by
+                  relay-grader; the operator must not change it.
+                properties:
+                  checks:
+                    items:
+                      description: FinalCheckResult is the result of one FinalCheck.
+                      properties:
+                        description:
+                          type: string
+                        id:
+                          type: string
+                        state:
+                          description: State is "unreachable" when a server did not
+                            answer in time. This counts as not passed.
+                          enum:
+                          - checking
+                          - passed
+                          - failed
+                          - unreachable
+                          type: string
+                      required:
+                      - description
+                      - id
+                      - state
+                      type: object
+                    type: array
+                  startedAt:
+                    description: StartedAt limits how long relay-grader waits for
+                      servers that do not answer.
+                    format: date-time
+                    type: string
+                  state:
+                    enum:
+                    - running
+                    - finished
+                    type: string
+                required:
+                - startedAt
+                - state
+                type: object
               passedExercises:
                 description: |-
                   PassedExercises lists the IDs of exercises the user has passed. It is written by

@@ -3,6 +3,7 @@ package upstream
 import (
 	"context"
 	"encoding/json"
+	"reflect"
 	"testing"
 	"time"
 
@@ -246,6 +247,36 @@ func TestReconcileDeleteSetsDecommissioned(t *testing.T) {
 	}
 	if w.patch["desired_state"] != "decommissioned" {
 		t.Errorf("desired_state = %v", w.patch["desired_state"])
+	}
+}
+
+func TestFinalCheckIsCopied(t *testing.T) {
+	result := map[string]any{"state": "finished", "checks": []any{map[string]any{"id": "1", "state": "passed"}}}
+	for name, tc := range map[string]struct {
+		status map[string]any
+		want   any
+	}{
+		"with a result":    {map[string]any{"phase": "Ready", "finalCheck": result}, result},
+		"without a result": {map[string]any{"phase": "Ready"}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := &stubWriter{}
+			r := NewReconciler(w)
+			obj := mustUnstructured(map[string]any{
+				"metadata": map[string]any{"name": "abc123", "resourceVersion": "1"},
+				"status":   tc.status,
+			})
+			for event, reconcile := range map[string]func(context.Context, *unstructured.Unstructured){
+				"update": r.ReconcileLabEnv, "delete": r.ReconcileDelete,
+			} {
+				w.patch = nil
+				reconcile(context.Background(), obj)
+				got, ok := w.patch["final_check"]
+				if ok != (tc.want != nil) || !reflect.DeepEqual(got, tc.want) {
+					t.Errorf("%s: final_check = %v, want %v", event, got, tc.want)
+				}
+			}
+		})
 	}
 }
 

@@ -232,6 +232,36 @@ var _ = Describe("LabEnvironment operator", Ordered, func() {
 		}).Should(Succeed())
 	})
 
+	It("keeps the final check of the grader and never continues a finished lab", func() {
+		env := newEnv("final1", asset("one"))
+		env.Spec.FinalCheck = []labv1alpha1.FinalCheck{{
+			ID: "1", Description: "d", Scripts: []labv1alpha1.FinalScript{{Asset: "one", Script: "true"}},
+		}}
+		Expect(k8sClient.Create(ctx, env)).To(Succeed())
+		getPod("a-final1-one")
+
+		patchSpec := func(patch string) error {
+			return k8sClient.Patch(ctx, newEnv("final1"), client.RawPatch("application/merge-patch+json", []byte(patch)))
+		}
+		Expect(patchSpec(`{"spec":{"finished":true}}`)).To(Succeed())
+		for _, patch := range []string{`{"spec":{"finished":false}}`, `{"spec":{"finished":null}}`} {
+			Expect(patchSpec(patch)).To(MatchError(ContainSubstring("a finished lab cannot be continued")))
+		}
+
+		By("writing the result the way relay-grader does")
+		result := `{"status":{"finalCheck":{"state":"finished","startedAt":"2026-12-31T12:00:00Z",
+			"checks":[{"id":"1","description":"d","state":"passed"}]}}}`
+		patch := client.RawPatch("application/merge-patch+json", []byte(result))
+		Expect(k8sClient.Status().Patch(ctx, newEnv("final1"), patch)).To(Succeed())
+
+		markReady("a-final1-one")
+		Eventually(func(g Gomega) {
+			env := getEnv(g, "final1")
+			g.Expect(env.Status.Phase).To(Equal(phaseReady))
+			g.Expect(env.Status.FinalCheck.Checks).To(Equal([]labv1alpha1.FinalCheckResult{{ID: "1", Description: "d", State: "passed"}}))
+		}).Should(Succeed())
+	})
+
 	DescribeTable("fails the lab when an asset stops", func(name string, phase corev1.PodPhase) {
 		Expect(k8sClient.Create(ctx, newEnv(name, asset("one"), asset("two")))).To(Succeed())
 		markReady("a-" + name + "-one")
