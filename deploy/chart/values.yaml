@@ -81,8 +81,7 @@ labs:
     ubuntu-sshd: ""
     # Disks of virtual machines have their own version, see labs/vm-images
     centos-stream9: ghcr.io/alex-sviridov/rootenv/lab-vm/centos-stream9:1
-    # AlmaLinux 10.3, a public disk that is used without changes
-    almalinux10: quay.io/containerdisks/almalinux@sha256:8a64f45293b694974eaa49591a9474057b236b0e4a2e9faaaed75fc2df80c290
+    almalinux10: ghcr.io/alex-sviridov/rootenv/lab-vm/almalinux10:1
   # DNS servers that labs may reach, as NetworkPolicy peers
   dnsPeers:
     - namespaceSelector:

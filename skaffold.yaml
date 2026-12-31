@@ -73,6 +73,11 @@ profiles:
           image: centos-stream9
           context: labs/vm-images/centos-stream9
       - op: add
+        path: /build/artifacts/-
+        value:
+          image: almalinux10
+          context: labs/vm-images/almalinux10
+      - op: add
         path: /manifests/rawYaml/-
         value: deploy/dev/kubevirt-cpu.yaml
       - op: add
@@ -81,5 +86,8 @@ profiles:
       - op: add
         path: /deploy/helm/releases/0/setValueTemplates/labs.images.centos-stream9
         value: "{{.IMAGE_FULLY_QUALIFIED_centos_stream9}}"
+      - op: add
+        path: /deploy/helm/releases/0/setValueTemplates/labs.images.almalinux10
+        value: "{{.IMAGE_FULLY_QUALIFIED_almalinux10}}"
 portForward:
   - {resourceType: service, resourceName: frontend-dev, namespace: rootenv-infra, port: 8443, localPort: 8443}
