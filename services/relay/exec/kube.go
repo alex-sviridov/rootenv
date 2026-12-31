@@ -68,10 +68,10 @@ func (k *KubeExecer) Exec(ctx context.Context, target Target, stdin io.Reader, s
 	})
 }
 
-// Run implements Runner. Kubernetes runs the command as the user of the image.
-func (k *KubeExecer) Run(ctx context.Context, target Target, command []string, stdin io.Reader, stdout io.Writer) error {
+// Run implements Runner. Kubernetes runs the script as the user of the image.
+func (k *KubeExecer) Run(ctx context.Context, target Target, stdin io.Reader, stdout io.Writer) error {
 	exec, err := remotecommand.NewSPDYExecutor(k.config, "POST",
-		podExecURL(k.config.Host, target.Namespace, target.Name(), command, false))
+		podExecURL(k.config.Host, target.Namespace, target.Name(), []string{"/bin/sh"}, false))
 	if err != nil {
 		return err
 	}

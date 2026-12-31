@@ -320,6 +320,48 @@ func TestSSH_reads_input_while_it_waits(t *testing.T) {
 	})
 }
 
+func TestSSH_runs_a_script(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ended := make(chan struct{})
+	s := fakeMachine(t, func(l *login) {
+		defer close(ended)
+		if l.user != "root" || l.command != "a-x1-server-0 check" || l.pty.Term != "" {
+			t.Errorf("got %q as %q with terminal %q", l.command, l.user, l.pty.Term)
+		}
+		l.waitForInput("the script")
+		_, _ = io.WriteString(l.channel, "1.1\n")
+		_ = l.conn.Wait()
+	})
+	stdin, script := io.Pipe()
+	defer func() { _ = script.Close() }()
+	go func() { _, _ = io.WriteString(script, "the script") }()
+	stdout, stdoutW := io.Pipe()
+	result := make(chan error)
+	go func() { result <- s.Run(ctx, Target{AttemptID: "x1", Asset: "server-0"}, stdin, stdoutW) }()
+
+	line := make([]byte, 4)
+	if _, err := io.ReadFull(stdout, line); err != nil || string(line) != "1.1\n" {
+		t.Errorf("output: got %q (%v)", line, err)
+	}
+	cancel()
+	if err := <-result; err == nil {
+		t.Error("a script that was cut off is an error")
+	}
+	<-ended
+}
+
+func TestSSH_tells_that_a_machine_is_not_ready(t *testing.T) {
+	s := fakeMachine(t, func(l *login) { l.exit(sshNotReady) })
+	for _, state := range []string{"setup is running", "no sshd"} {
+		stdin, _ := io.Pipe()
+		err := s.Run(context.Background(), Target{AttemptID: "x1", Asset: "server-0"}, stdin, io.Discard)
+		if !errors.Is(err, errNotReady) {
+			t.Errorf("%s: got %v", state, err)
+		}
+	}
+}
+
 func TestNewSSH(t *testing.T) {
 	_, encoded := newKey(t)
 	s, err := NewSSH(encoded, "cluster.test", &LabEnvironments{})

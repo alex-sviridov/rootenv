@@ -49,6 +49,7 @@ func run() error {
 		})
 	}
 
+	checks := &exec.Checks{Namespace: cfg.LabsNamespace, Labs: labs, Containers: execer}
 	handlers := map[string]*relaybase.Handler{
 		"/relay/exec/{attempt}/{asset}/{$}":    newHandler(execer),
 		"/relay/console/{attempt}/{asset}/{$}": newHandler(console),
@@ -59,11 +60,11 @@ func run() error {
 			return fmt.Errorf("ssh: %w", err)
 		}
 		handlers["/relay/ssh/{attempt}/{asset}/{$}"] = newHandler(ssh)
+		checks.Machines = ssh
 	}
 
 	ctx, stop := relaybase.ShutdownContext()
 	defer stop()
-	checks := &exec.Checks{Namespace: cfg.LabsNamespace, Labs: labs, Runner: execer}
 	if err := serveChecks(ctx, checks); err != nil {
 		return err
 	}

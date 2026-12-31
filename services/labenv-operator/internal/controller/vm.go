@@ -166,7 +166,7 @@ func newCloudInitSecret(
 	}, nil
 }
 
-// defaultUser must match defaultSSHUser in services/relay/exec/sshuser.go.
+// defaultUser must match defaultSSHUser in services/relay/exec/labenv.go.
 const defaultUser = "root"
 
 var (

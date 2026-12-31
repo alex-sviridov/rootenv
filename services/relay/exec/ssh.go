@@ -25,8 +25,10 @@ const (
 	sshWaiting = "\x1b[?1049l\x1b[!p\r\nWaiting for the machine to accept SSH connections. Its tty console shows what it is doing.\r\n"
 )
 
+var errSetupRunning = errors.New("the setup script is still running, or this is another machine")
+
 // SSH implements Execer with a shell in a virtual machine. While the machine boots or reboots,
-// it keeps trying to connect.
+// it keeps trying to connect. It also implements Runner, for checks.
 type SSH struct {
 	key        ssh.Signer
 	user       func(context.Context, Target) (string, error)
@@ -99,19 +101,11 @@ func (s *SSH) runShell(ctx context.Context, target Target, term *sshTerminal, st
 	if err != nil {
 		return false, err
 	}
-	conn, err := (&net.Dialer{Timeout: sshConnectTimeout}).DialContext(ctx, "tcp", s.address(target))
+	client, err := s.connect(ctx, target, user)
 	if err != nil {
 		return false, err
 	}
-	defer func() { _ = conn.Close() }()
-	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
-	defer stop()
-
-	client, err := s.login(conn, user)
-	if err != nil {
-		return false, err
-	}
-	go s.dropDeadConnection(client, conn)
+	defer func() { _ = client.Close() }()
 	session, stdin, err := startShell(client, target, term.currentSize(), stdout)
 	if err != nil {
 		return false, err
@@ -126,12 +120,59 @@ func (s *SSH) runShell(ctx context.Context, target Target, term *sshTerminal, st
 	}
 	switch {
 	case exit.ExitStatus() == sshNotReady:
-		return false, errors.New("the setup script is still running, or this is another machine")
+		return false, errSetupRunning
 	case exit.Signal() != "":
 		return true, err // a reboot kills the shell before it closes the connection
 	default:
 		return true, nil // the status of the last command, not a failure of the session
 	}
+}
+
+// Run implements Runner. It always logs in as root: the student may be somebody else.
+func (s *SSH) Run(ctx context.Context, target Target, stdin io.Reader, stdout io.Writer) error {
+	client, err := s.connect(ctx, target, "root")
+	if err != nil {
+		return fmt.Errorf("%w: %w", errNotReady, err)
+	}
+	defer func() { _ = client.Close() }()
+	session, err := client.NewSession()
+	if err != nil {
+		return err
+	}
+	// With session.Stdin instead, Run would wait for the end of stdin.
+	sessionStdin, err := session.StdinPipe()
+	if err != nil {
+		return err
+	}
+	session.Stdout = stdout
+	go func() { _, _ = io.Copy(sessionStdin, stdin) }()
+
+	err = session.Run(target.Name() + " check")
+	var exit *ssh.ExitError
+	if errors.As(err, &exit) && exit.ExitStatus() == sshNotReady {
+		return fmt.Errorf("%w: %w", errNotReady, errSetupRunning)
+	}
+	return err
+}
+
+// connect logs in. The connection closes when ctx is cancelled or the machine stops answering.
+func (s *SSH) connect(ctx context.Context, target Target, user string) (*ssh.Client, error) {
+	conn, err := (&net.Dialer{Timeout: sshConnectTimeout}).DialContext(ctx, "tcp", s.address(target))
+	if err != nil {
+		return nil, err
+	}
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	client, err := s.login(conn, user)
+	if err != nil {
+		stop()
+		_ = conn.Close()
+		return nil, err
+	}
+	go func() {
+		defer stop()
+		s.dropDeadConnection(client, conn)
+	}()
+	return client, nil
 }
 
 func (s *SSH) login(conn net.Conn, user string) (*ssh.Client, error) {
@@ -142,7 +183,7 @@ func (s *SSH) login(conn net.Conn, user string) (*ssh.Client, error) {
 		User: user,
 		Auth: []ssh.AuthMethod{ssh.PublicKeys(s.key)},
 		// The machine creates its host key itself, so there is nothing to compare it with.
-		// startShell makes sure that another lab's machine does not let us in.
+		// The command names the machine, so another lab's machine does not let us in.
 		HostKeyCallback: ssh.InsecureIgnoreHostKey(),
 	})
 	if err != nil {

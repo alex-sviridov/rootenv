@@ -264,7 +264,7 @@ def test_labs_sync_asset_type(asset, error):
     ({"type": "check", "asset": "server-0", "path": "/etc/fstab"}, None),
     ({"type": "file", "asset": "server-0"}, "type 'file'"),
     ({"type": "check"}, "needs an asset"),
-    ({"type": "check", "asset": "vm-0"}, "does not work with a vm"),
+    ({"type": "check", "asset": "vm-0"}, "needs the protocol ssh"),
     ({"type": "check", "asset": "server-0", "path": "etc/fstab"}, "not absolute"),
     ({"type": "term", "path": "/etc/fstab"}, "only for type check"),
 ])
