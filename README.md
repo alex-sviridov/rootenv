@@ -50,7 +50,7 @@ You need Kubernetes 1.33 or newer and a Gateway (Gateway API) that serves your d
    helm upgrade --install rootenv deploy/chart -n rootenv-infra --create-namespace -f deploy/values.yaml
    ```
 
-Labs with virtual machines also need KubeVirt in the cluster; the lab `ex342/nfsdebug11` is one of them.
+Labs with virtual machines also need KubeVirt in the cluster; the labs in `ex342` are among them.
 
 The [chart's README](deploy/chart/README.md) has the full requirements, upgrades, passwords and removal.
 

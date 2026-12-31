@@ -1,0 +1,225 @@
+meta:
+  title: An Encrypted Disk That Does Not Open
+  description: Restore the header of a LUKS disk whose passphrase is lost, give it a key file and open it at boot.
+
+content:
+  - title: Try the Passphrase
+    content: |
+      `/dev/vdb` on **server-0** is encrypted with LUKS. Its passphrase used to be `Old-Pass-42`, until somebody "tidied up" the keys. Look at the disk and try to open it:
+
+      ```bash
+      lsblk -f /dev/vdb
+      cryptsetup open /dev/vdb secure
+      ```
+
+      LUKS does not encrypt data with the passphrase. The data has one random *volume key*, and the header at the start of the disk holds several copies of it. Each copy is in a *key slot*, locked with a passphrase or a key file of its own. So passphrases can change without encrypting the data again, but if no slot opens, the data is lost.
+
+      ```bash
+      cryptsetup luksDump /dev/vdb
+      ```
+
+      **Task:** See that the old passphrase is refused, and find out which key slots the disk has.
+
+      ```exercise
+      description: The old passphrase does not open the disk
+      type: term
+      asset: server-0
+      template:
+      No key available with this passphrase
+      ```
+
+      ```exercise
+      description: List the key slots
+      type: term
+      asset: server-0
+      template:
+      Keyslots:\s+1: luks2
+      ```
+
+  - title: Restore the Header
+    content: |
+      The passphrase of slot 1 is unknown. But an earlier administrator kept a copy of the header in `/root/luks_header_backup`. The volume key never changed, so the old slots still open the data. A backup can be read like a disk, and `--test-passphrase` tries a passphrase without opening anything:
+
+      ```bash
+      cryptsetup luksDump /root/luks_header_backup
+      cryptsetup open --test-passphrase --header FILE DEVICE
+      ```
+
+      Restoring a header overwrites all key slots of the disk. With the header of another disk the data would be lost, so compare the `UUID` of both first, and save the present header as well:
+
+      ```bash
+      cryptsetup luksHeaderBackup DEVICE --header-backup-file NEWFILE
+      cryptsetup luksHeaderRestore DEVICE --header-backup-file FILE
+      ```
+
+      **Task:** Check that the backup belongs to the disk and accepts the old passphrase. Then restore it.
+
+      ```exercise
+      description: The disk has its old key slot again
+      type: check
+      asset: server-0
+      template:
+      cryptsetup luksDump /dev/vdb | grep '^  0: luks2'
+      ```
+
+  - title: Change the Keys
+    content: |
+      The old passphrase is known to too many people. This command asks for the old one and then for the new one:
+
+      ```bash
+      cryptsetup luksChangeKey DEVICE
+      ```
+
+      To open the disk at boot without a question, the system needs a key that it can read from a file. Random bytes are better than any passphrase. Only root may read them:
+
+      ```bash
+      dd if=/dev/urandom of=KEYFILE bs=64 count=1
+      chmod 400 KEYFILE
+      cryptsetup luksAddKey DEVICE KEYFILE
+      ```
+
+      `luksAddKey` asks for a passphrase that already works, and puts the file into another slot.
+
+      A key file on the same machine protects a disk that is stolen or thrown away on its own, but not one that is taken together with the system disk.
+
+      **Task:** Change the passphrase to `New-Pass-43`, and add the key file `/root/secure.key`.
+
+      ```exercise
+      description: The new passphrase opens the disk
+      type: check
+      asset: server-0
+      template:
+      printf New-Pass-43 | cryptsetup open --test-passphrase --key-file=- /dev/vdb
+      ```
+
+      ```exercise
+      description: The key file opens the disk, and only root can read it
+      type: check
+      asset: server-0
+      template:
+      [ "$(stat -c %U:%a /root/secure.key)" = root:400 ] && cryptsetup open --test-passphrase --key-file /root/secure.key /dev/vdb
+      ```
+
+  - title: Open It at Boot
+    content: |
+      Two files work together. `/etc/crypttab` opens encrypted disks as `/dev/mapper/NAME`, and `/etc/fstab` mounts what is inside:
+
+      ```
+      # /etc/crypttab
+      NAME  UUID=...  KEYFILE  nofail
+      ```
+
+      ```
+      # /etc/fstab
+      /dev/mapper/NAME  /mount/point  xfs  defaults,nofail  0 0
+      ```
+
+      The `UUID` is that of the encrypted disk, from `cryptsetup luksUUID DEVICE`. With `nofail` the machine still boots when this disk has a problem.
+
+      systemd makes a service out of every line in `/etc/crypttab`, so you can test both files without a reboot:
+
+      ```bash
+      systemctl daemon-reload
+      systemctl start systemd-cryptsetup@NAME
+      findmnt --verify
+      mount -a
+      ```
+
+      **Task:** Open the disk as `secure` with the key file, and mount it at `/srv/secure`. The file `README` in it must still be there.
+
+      ```exercise
+      description: /etc/crypttab opens the disk with the key file
+      type: check
+      asset: server-0
+      path: /etc/crypttab
+      template:
+      awk '$1 == "secure" && $3 == "/root/secure.key"' /etc/crypttab | grep .
+      ```
+
+      ```exercise
+      description: The disk is mounted at /srv/secure with its data
+      type: check
+      asset: server-0
+      template:
+      [ "$(findmnt -no SOURCE -M /srv/secure)" = /dev/mapper/secure ] && grep payroll /srv/secure/README
+      ```
+
+  - title: Survive a Reboot
+    content: |
+      Nobody types a passphrase in the middle of the night. The disk has to open by itself.
+
+      **Task:** Run `reboot`, wait for the prompt, and check with `lsblk /dev/vdb` that the disk is open and mounted.
+
+      ```exercise
+      description: After a reboot the disk is mounted again
+      type: check
+      asset: server-0
+      template:
+      ! cmp -s /proc/sys/kernel/random/boot_id /var/lib/first-boot && [ "$(findmnt -no SOURCE -M /srv/secure)" = /dev/mapper/secure ]
+      ```
+
+finalCheck:
+  content: |
+    The machine is checked as you leave it. If it is still booting, wait for the prompt before you finish.
+  checks:
+    - description: The new passphrase opens the disk, the old one does not
+      scripts:
+        - asset: server-0
+          script: |
+            printf New-Pass-43 | cryptsetup open --test-passphrase --key-file=- /dev/vdb &&
+            ! printf Old-Pass-42 | cryptsetup open --test-passphrase --key-file=- /dev/vdb
+    - description: The key file opens the disk, and only root can read it
+      scripts:
+        - asset: server-0
+          script: |
+            [ "$(stat -c %U:%a /root/secure.key)" = root:400 ] &&
+            cryptsetup open --test-passphrase --key-file /root/secure.key /dev/vdb
+    - description: The disk is opened and mounted at boot
+      scripts:
+        - asset: server-0
+          script: |
+            awk '$1 == "secure" && $3 == "/root/secure.key"' /etc/crypttab | grep . &&
+            findmnt --fstab -M /srv/secure &&
+            [ "$(findmnt -no SOURCE -M /srv/secure)" = /dev/mapper/secure ]
+    - description: The original data is intact
+      scripts:
+        - asset: server-0
+          script: |
+            [ "$(cryptsetup luksUUID /dev/vdb)" = "$(cat /var/lib/luks-uuid)" ] &&
+            grep payroll /srv/secure/README
+
+environment:
+  duration: 60
+  assets:
+    - name: server-0
+      type: vm
+      image: almalinux10
+      cpu: "1"
+      memory: 1536Mi
+      disk: 5Gi
+      extraDisks: [1Gi]
+      protocols:
+        - ssh
+        - console
+      setup: |
+        set +x # keeps the unknown passphrase out of the log
+        cat /proc/sys/kernel/random/boot_id > /var/lib/first-boot
+
+        # Cheap key slots: finding good parameters takes long in an emulated machine.
+        cheap="--pbkdf-memory 65536 --pbkdf-parallel 1 --pbkdf-force-iterations 4"
+        printf Old-Pass-42 > /run/old
+        head -c 24 /dev/urandom | base64 > /run/unknown
+        cryptsetup -q luksFormat --type luks2 $cheap --key-file /run/old /dev/vdb
+        cryptsetup luksUUID /dev/vdb > /var/lib/luks-uuid
+        cryptsetup open --key-file /run/old /dev/vdb setup
+        mkfs.xfs -q /dev/mapper/setup
+        mount /dev/mapper/setup /mnt
+        echo "payroll archive, do not delete" > /mnt/README
+        umount /mnt
+        cryptsetup close setup
+
+        cryptsetup luksHeaderBackup /dev/vdb --header-backup-file /root/luks_header_backup
+        cryptsetup -q luksAddKey $cheap --key-file /run/old /dev/vdb /run/unknown
+        cryptsetup -q luksKillSlot --key-file /run/unknown /dev/vdb 0
+        rm /run/old /run/unknown
+        mkdir /srv/secure

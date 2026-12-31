@@ -1,0 +1,238 @@
+meta:
+  title: A Service Without Its Library
+  description: Repair a vendor's service that cannot find its shared library and its configuration, without touching the vendor's files.
+
+content:
+  - title: Read the Program's Last Words
+    content: |
+      A vendor installed the `greeter` service on **server-0**, but it does not run. Start it and look at its state:
+
+      ```bash
+      systemctl start greeter
+      systemctl status --no-pager greeter
+      ```
+
+      `start` reports no error, because systemd did start the program. The program ended a moment later. `status=127` means that something needed to run it was not found. The journal has the message:
+
+      ```bash
+      journalctl --no-pager -u greeter -n 5
+      ```
+
+      Most programs do not contain all of their code. They name *shared libraries*, and the dynamic linker `ld.so` loads these before the first line of the program runs. `ldd` shows what a program needs and what the linker finds:
+
+      ```bash
+      ldd PROGRAM
+      ```
+
+      **Task:** Find the error in the journal. Take the program's path from `systemctl cat --no-pager greeter` and list its libraries with `ldd`.
+
+      ```exercise
+      description: Find the reason in the journal
+      type: term
+      asset: server-0
+      template:
+      cannot open shared object file
+      ```
+
+      ```exercise
+      description: Find the missing library with ldd
+      type: term
+      asset: server-0
+      template:
+      libfoo\.so\.1 => not found
+      ```
+
+  - title: Show the Linker Where to Look
+    content: |
+      "Not found" does not mean that the library is missing from the disk. Search for it:
+
+      ```bash
+      find / -xdev -name 'libfoo*'
+      ```
+
+      The linker does not search the whole disk. It looks in these places, in this order:
+
+      | Place | Set by |
+      |-------|--------|
+      | Directories in `LD_LIBRARY_PATH` | The environment of one process |
+      | The cache `/etc/ld.so.cache` | `ldconfig`, from the directories in `/etc/ld.so.conf.d/*.conf` |
+      | `/lib64` and `/usr/lib64` | Built in |
+
+      `LD_LIBRARY_PATH` is good for a quick test, but it helps only the process that has it. Copying the library to `/usr/lib64` works until the vendor updates the original. The lasting solution is to add the directory to the linker's configuration and rebuild the cache:
+
+      ```bash
+      echo DIRECTORY > /etc/ld.so.conf.d/NAME.conf
+      ldconfig
+      ldconfig -p | grep NAME
+      ```
+
+      The file only needs a name that ends in `.conf`. Without `ldconfig` the new line has no effect.
+
+      **Task:** Make the library's directory known to the linker, and confirm with `ldd` that nothing is missing.
+
+      ```exercise
+      description: Every program on the system finds libfoo
+      type: check
+      asset: server-0
+      path: /etc/ld.so.cache
+      template:
+      ldconfig -p | grep 'libfoo.so.1 .*=> /usr/local/lib/libfoo.so.1'
+      ```
+
+  - title: Correct the Unit With a Drop-In
+    content: |
+      Start the service again and read its journal. One fault often hides the next:
+
+      ```bash
+      systemctl restart greeter
+      systemctl status --no-pager greeter
+      journalctl --no-pager -u greeter -n 5
+      ```
+
+      Now the program itself runs and complains. Compare the path in its message with the files on disk:
+
+      ```bash
+      ls -d /etc/greeter*
+      ls -l /etc/greeter
+      ```
+
+      The path comes from the unit file, and `systemctl cat` shows where that file is. `/usr/lib/systemd/system` belongs to packages: an update would overwrite your changes. Your own settings go into a drop-in, which `systemctl edit greeter` creates in `/etc/systemd/system/greeter.service.d`:
+
+      ```ini
+      [Service]
+      ExecStart=
+      ExecStart=PROGRAM --config /path/to/the/right/file
+      ```
+
+      The empty `ExecStart=` clears the vendor's command. Without it there would be two, which this type of service does not allow.
+
+      **Task:** Correct the path with a drop-in and start the service. Leave the vendor's unit, library and configuration where they are.
+
+      ```exercise
+      description: Find the second error in the journal
+      type: term
+      asset: server-0
+      template:
+      cannot open configuration
+      ```
+
+      ```exercise
+      description: The service runs with the vendor's unit and your drop-in
+      type: check
+      asset: server-0
+      template:
+      systemctl is-active greeter &&
+      [ "$(systemctl show -P FragmentPath greeter)" = /usr/lib/systemd/system/greeter.service ] &&
+      systemctl show -P ExecStart greeter | grep /etc/greeter/greeter.conf
+      ```
+
+  - title: Survive a Reboot
+    content: |
+      `systemctl start` lasts until the next boot. `systemctl enable` makes the service start at every boot:
+
+      ```bash
+      systemctl is-enabled greeter
+      systemctl enable greeter
+      ```
+
+      **Task:** Enable the service. Run `reboot`, wait for the prompt and check that `greeter` runs.
+
+      ```exercise
+      description: After a reboot the service runs by itself
+      type: check
+      asset: server-0
+      template:
+      ! cmp -s /proc/sys/kernel/random/boot_id /var/lib/first-boot && systemctl is-active greeter
+      ```
+
+finalCheck:
+  content: |
+    The machine is checked as you leave it. If it is still booting, wait for the prompt before you finish.
+  checks:
+    - description: The service is active and enabled
+      scripts:
+        - asset: server-0
+          script: systemctl is-active greeter && systemctl is-enabled greeter
+    - description: The linker finds all libraries of the program
+      scripts:
+        - asset: server-0
+          script: |
+            ldconfig -p | grep 'libfoo.so.1 .*=> /usr/local/lib/libfoo.so.1' &&
+            ! ldd /usr/local/bin/greeter | grep 'not found'
+    - description: The service does not depend on LD_LIBRARY_PATH or LD_PRELOAD
+      scripts:
+        - asset: server-0
+          script: |
+            systemctl is-active greeter &&
+            ! tr '\0' '\n' < "/proc/$(systemctl show -P MainPID greeter)/environ" | grep -E '^LD_(LIBRARY_PATH|PRELOAD)='
+    - description: The vendor's unit file is unchanged and in use
+      scripts:
+        - asset: server-0
+          script: |
+            sha256sum -c /var/lib/greeter.sha256 &&
+            [ "$(systemctl show -P FragmentPath greeter)" = /usr/lib/systemd/system/greeter.service ]
+    - description: The library and the configuration are still in their places
+      scripts:
+        - asset: server-0
+          script: |
+            [ -f /usr/local/lib/libfoo.so.1 ] && [ -f /etc/greeter/greeter.conf ] &&
+            [ ! -e /etc/greeter.conf ] && [ ! -e /usr/lib64/libfoo.so.1 ]
+
+environment:
+  duration: 60
+  assets:
+    - name: server-0
+      type: vm
+      image: almalinux10
+      cpu: "1"
+      memory: 1536Mi
+      disk: 5Gi
+      protocols:
+        - ssh
+        - console
+      setup: |
+        cat /proc/sys/kernel/random/boot_id > /var/lib/first-boot
+
+        cat > /tmp/foo.c <<'EOF'
+        const char *foo_greeting(void) { return "greetings from libfoo"; }
+        EOF
+        cat > /tmp/greeter.c <<'EOF'
+        #include <stdio.h>
+        #include <string.h>
+        #include <unistd.h>
+
+        const char *foo_greeting(void);
+
+        int main(int argc, char **argv) {
+            const char *path = "/etc/greeter.conf";
+            if (argc == 3 && !strcmp(argv[1], "--config")) path = argv[2];
+            FILE *config = fopen(path, "r");
+            if (!config) {
+                fprintf(stderr, "greeter: cannot open configuration %s\n", path);
+                return 2;
+            }
+            fclose(config);
+            puts(foo_greeting());
+            fflush(stdout);
+            for (;;) pause();
+        }
+        EOF
+        gcc -shared -fPIC -Wl,-soname,libfoo.so.1 -o /usr/local/lib/libfoo.so.1 /tmp/foo.c
+        gcc -o /usr/local/bin/greeter /tmp/greeter.c /usr/local/lib/libfoo.so.1
+        rm /tmp/foo.c /tmp/greeter.c
+
+        mkdir /etc/greeter
+        echo "greeting=on" > /etc/greeter/greeter.conf
+        cat > /usr/lib/systemd/system/greeter.service <<'EOF'
+        [Unit]
+        Description=Vendor greeter
+
+        [Service]
+        ExecStart=/usr/local/bin/greeter --config /etc/greeter.conf
+
+        [Install]
+        WantedBy=multi-user.target
+        EOF
+        sha256sum /usr/lib/systemd/system/greeter.service > /var/lib/greeter.sha256
+        restorecon -R /usr/local /usr/lib/systemd/system/greeter.service /etc/greeter
+        systemctl daemon-reload

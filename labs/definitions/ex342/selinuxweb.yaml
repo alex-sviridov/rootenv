@@ -1,0 +1,249 @@
+meta:
+  title: A Web Server Under SELinux
+  description: Replace a colleague's SELinux bypass with the two narrow settings that a web site on an unusual port and directory needs.
+
+content:
+  - title: Find the Bypass
+    content: |
+      A colleague set up a web site on **server-0** and handed it over as "working". It does answer, and SELinux is on:
+
+      ```bash
+      curl localhost:8877
+      getenforce
+      ```
+
+      SELinux gives every process a *domain* and every file and port a *type*. Rules say which domain may use which type. Apache runs in the domain `httpd_t`:
+
+      ```bash
+      ps -eZ | grep httpd
+      ```
+
+      `Enforcing` applies to the system as a whole. A single domain can still be exempt: in a *permissive* domain SELinux writes down what it would have refused, and allows it.
+
+      ```bash
+      semanage permissive -l
+      ```
+
+      The list has two parts. The types under `Builtin` come with the distribution and do not matter here. `Customized` are those that somebody added on this machine.
+
+      The denials are in the audit log. `permissive=1` at the end of a line means that the access was allowed anyway:
+
+      ```bash
+      ausearch -m AVC -ts boot | tail -n 4
+      ```
+
+      **Task:** Find the domain that was made permissive, and show the denials that it hides.
+
+      ```exercise
+      description: Find the domain that is exempt from SELinux
+      type: term
+      asset: server-0
+      template:
+      (?m)^httpd_t\s*$
+      ```
+
+      ```exercise
+      description: Find a denial that was allowed anyway
+      type: term
+      asset: server-0
+      template:
+      avc:\s+denied.*httpd_t.*permissive=1
+      ```
+
+  - title: Remove the Bypass
+    content: |
+      In a permissive domain a break-in through the web server could reach far more than the web site. The company does not allow it, and it does not allow home-made policy modules from `audit2allow` either: they tend to permit whatever happened to be in the log.
+
+      So first take the exemption away and see what really breaks:
+
+      ```bash
+      semanage permissive -d DOMAIN
+      systemctl restart httpd
+      systemctl status --no-pager httpd
+      ```
+
+      **Task:** End the exemption, restart `httpd` and find in its status or journal what it was not allowed to do.
+
+      ```exercise
+      description: The web server is no longer exempt
+      type: check
+      asset: server-0
+      path: /var/lib/selinux/targeted/active/modules/400
+      template:
+      [ ! -e /var/lib/selinux/targeted/active/modules/400/permissive_httpd_t ]
+      ```
+
+      ```exercise
+      description: Find out what stops httpd
+      type: term
+      asset: server-0
+      template:
+      Permission denied.*could not bind to address
+      ```
+
+  - title: Label the Port
+    content: |
+      `Permission denied` for root is a typical sign of SELinux. `httpd_t` may only listen on ports of certain types, and 8877 is not one of them:
+
+      ```bash
+      semanage port -l | grep http
+      ```
+
+      | Type | Meaning |
+      |------|---------|
+      | `http_port_t` | Ports of web servers |
+      | `http_cache_port_t` | Ports of web proxies |
+
+      Give the port the right type instead of giving the domain more rights:
+
+      ```bash
+      semanage port -a -t TYPE -p tcp PORT
+      ```
+
+      **Task:** Add port 8877 to the ports of web servers, and start `httpd`.
+
+      ```exercise
+      description: Port 8877 belongs to web servers
+      type: check
+      asset: server-0
+      template:
+      grep -E 'tcp 8877 .*:http_port_t:' /var/lib/selinux/targeted/active/ports.local
+      ```
+
+      ```exercise
+      description: httpd is running
+      type: check
+      asset: server-0
+      template:
+      ! [ -e /var/lib/selinux/targeted/active/modules/400/permissive_httpd_t ] && systemctl is-active httpd
+      ```
+
+  - title: Label the Files
+    content: |
+      The server runs, but does it show the page?
+
+      ```bash
+      curl -i localhost:8877
+      ausearch -m AVC -ts recent | tail -n 4
+      ```
+
+      The log names the type of the file in `tcontext=`. Compare the site with Apache's own directory:
+
+      ```bash
+      ls -dZ /srv/site /srv/site/index.html
+      ls -dZ /var/www/html
+      ```
+
+      There are two ways to change the type of a file:
+
+      | Command | Effect |
+      |---------|--------|
+      | `chcon` | Changes the file now. The next relabel of the file system undoes it |
+      | `semanage fcontext` | Adds a rule for a path. `restorecon` applies the rules to files |
+
+      Only a rule lasts. It takes a regular expression, and `(/.*)?` at the end covers the directory and everything in it:
+
+      ```bash
+      semanage fcontext -a -t TYPE '/path/to/directory(/.*)?'
+      restorecon -Rv /path/to/directory
+      ```
+
+      **Task:** Give `/srv/site` the type that web content has, by a rule. Then the page must appear.
+
+      ```exercise
+      description: A rule sets the type of /srv/site
+      type: check
+      asset: server-0
+      template:
+      matchpathcon -n /srv/site/index.html | grep ':httpd_sys_content_t:'
+      ```
+
+      ```exercise
+      description: The site answers without a bypass
+      type: check
+      asset: server-0
+      template:
+      ! [ -e /var/lib/selinux/targeted/active/modules/400/permissive_httpd_t ] && curl -fs localhost:8877 | grep 'Quarterly report'
+      ```
+
+  - title: Survive a Reboot
+    content: |
+      `semanage` stores its settings for good, so ports, rules and domains stay as they are. The mode of SELinux at boot comes from a file, and `httpd` has to be enabled:
+
+      ```bash
+      grep ^SELINUX= /etc/selinux/config
+      systemctl is-enabled httpd
+      ```
+
+      **Task:** Correct what is not ready for a reboot. Then run `reboot`, wait for the prompt, and check `getenforce` and the site again.
+
+      ```exercise
+      description: After a reboot SELinux is enforcing and the site answers
+      type: check
+      asset: server-0
+      template:
+      ! cmp -s /proc/sys/kernel/random/boot_id /var/lib/first-boot && [ "$(getenforce)" = Enforcing ] && curl -fs localhost:8877 | grep 'Quarterly report'
+      ```
+
+finalCheck:
+  content: |
+    The machine is checked as you leave it. If it is still booting, wait for the prompt before you finish.
+  checks:
+    - description: SELinux is enforcing, now and after a reboot
+      scripts:
+        - asset: server-0
+          script: |
+            [ "$(getenforce)" = Enforcing ] && grep '^SELINUX=enforcing' /etc/selinux/config
+    - description: Nobody added permissive domains or policy modules
+      scripts:
+        - asset: server-0
+          script: |
+            ! semodule -lfull | grep '^400 '
+    - description: Port 8877 has the type http_port_t
+      scripts:
+        - asset: server-0
+          script: semanage port -l -C | grep -E '^http_port_t +tcp +.*\b8877\b'
+    - description: The type of /srv/site survives a relabel
+      scripts:
+        - asset: server-0
+          script: |
+            matchpathcon -n /srv/site/index.html | grep ':httpd_sys_content_t:' &&
+            matchpathcon -V /srv/site /srv/site/index.html
+    - description: httpd is enabled and shows the original page
+      scripts:
+        - asset: server-0
+          script: |
+            systemctl is-enabled httpd &&
+            curl -fs localhost:8877 | grep 'Quarterly report'
+
+environment:
+  duration: 60
+  assets:
+    - name: server-0
+      type: vm
+      image: almalinux10
+      cpu: "1"
+      memory: 1536Mi
+      disk: 5Gi
+      protocols:
+        - ssh
+        - console
+      setup: |
+        cat /proc/sys/kernel/random/boot_id > /var/lib/first-boot
+
+        mkdir /srv/site
+        echo "Quarterly report" > /srv/site/index.html
+        cat > /etc/httpd/conf.d/site.conf <<'EOF'
+        ServerName localhost
+        Listen 8877
+        <VirtualHost *:8877>
+            DocumentRoot /srv/site
+            <Directory /srv/site>
+                Require all granted
+            </Directory>
+        </VirtualHost>
+        EOF
+        restorecon -R /srv/site /etc/httpd/conf.d
+        semanage permissive -a httpd_t
+        systemctl start httpd
+        curl -fs localhost:8877

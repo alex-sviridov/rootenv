@@ -33,31 +33,20 @@ test.afterEach(async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Provision Lab' })).toBeVisible({ timeout: 60_000 })
 })
 
-test('a lab with two virtual machines', async ({ page }) => {
+test('a lab with two virtual machines', async ({ page, request }) => {
   test.setTimeout(15 * 60_000)
-  await startLab(page, '/labs/ex342/nfsdebug11')
+  await saveLab(request, twoMachinesLab)
+  await startLab(page, '/labs/ex342/e2etwo')
   await expect(consoleButton(page, 1)).toBeVisible({ timeout: 5 * 60_000 })
+  const passed = page.locator('.exercise-card.passed')
 
   await test.step('the prompt appears when the machine is set up', async () => {
     await consoleButton(page, 0).click()
     await expect(terminal(page)).toContainText('[root@server-0 ~]#', { timeout: 5 * 60_000 })
   })
-
-  const openTask = (title) => page.getByRole('button', { name: title }).click()
-  const passed = page.locator('.exercise-card.passed')
-
-  await run(page, 'systemctl enable --now nfs-server')
+  await run(page, "mkdir -p /srv/nfs; echo '/srv/nfs server-1(rw,sync,no_root_squash)' > /etc/exports; systemctl enable --now nfs-server")
   await expect(passed).toHaveCount(1, { timeout: 60_000 })
 
-  await openTask('Inspect and Fix Exports')
-  await run(page, "mkdir -p /srv/nfs; echo '/srv/nfs server-1(rw,sync,no_root_squash)' > /etc/exports; exportfs -ra")
-  await expect(passed).toHaveCount(1, { timeout: 60_000 })
-
-  await openTask('Check Firewall Rules')
-  await run(page, 'for s in nfs rpc-bind mountd; do firewall-cmd --permanent --add-service=$s; done; firewall-cmd --reload')
-  await expect(passed).toHaveCount(1, { timeout: 60_000 })
-
-  await openTask('Mount and Diagnose from Client')
   await consoleButton(page, 1).click()
   await expect(terminal(page)).toContainText('[root@server-1 ~]#', { timeout: 5 * 60_000 })
 
@@ -72,39 +61,57 @@ test('a lab with two virtual machines', async ({ page }) => {
   })
 
   await run(page, 'mkdir -p /mnt/nfs; mount -t nfs server-0:/srv/nfs /mnt/nfs')
-  await expect(passed).toHaveCount(1, { timeout: 60_000 })
+  await expect(passed).toHaveCount(2, { timeout: 60_000 })
 })
 
-test('a lab about systemd services', async ({ page }) => {
+test('a lab about a service that does not start', async ({ page }) => {
   test.setTimeout(15 * 60_000)
-  await startLab(page, '/labs/ex342/servicefail')
+  await startLab(page, '/labs/ex342/libfail')
   await consoleButton(page, 0).click({ timeout: 5 * 60_000 })
   await expect(terminal(page)).toContainText('[root@server-0 ~]#', { timeout: 5 * 60_000 })
 
   const openTask = (title) => page.getByRole('button', { name: title }).click()
   const passed = page.locator('.exercise-card.passed')
 
-  await run(page, 'systemctl start report; systemctl status --no-pager report-data')
+  await run(page, 'systemctl start greeter; sleep 2; journalctl --no-pager -u greeter -n 5')
   await expect(passed).toHaveCount(1, { timeout: 60_000 })
-  await run(page, "mkdir /etc/systemd/system/report-data.service.d; printf '[Service]\\nExecStart=\\nExecStart=/usr/local/bin/report-prepare\\n' > /etc/systemd/system/report-data.service.d/fix.conf")
-  await run(page, 'systemctl daemon-reload; systemctl start report-data')
+  await run(page, 'ldd /usr/local/bin/greeter')
   await expect(passed).toHaveCount(2, { timeout: 60_000 })
 
-  await openTask('A Failure Before the Program Starts')
-  await run(page, 'systemctl start report; sleep 2; systemctl status --no-pager report')
+  await openTask('Show the Linker Where to Look')
+  await run(page, 'echo /usr/local/lib > /etc/ld.so.conf.d/vendor.conf; ldconfig')
   await expect(passed).toHaveCount(1, { timeout: 60_000 })
-  await run(page, 'useradd -r -s /sbin/nologin report')
-  await expect(passed).toHaveCount(2, { timeout: 60_000 })
 
-  await openTask('A Failure Inside the Program')
-  await run(page, 'systemctl restart report; sleep 5; journalctl --no-pager -u report -n 5')
+  await openTask('Correct the Unit With a Drop-In')
+  await run(page, 'systemctl restart greeter; sleep 2; journalctl --no-pager -u greeter -n 5')
   await expect(passed).toHaveCount(1, { timeout: 60_000 })
-  await run(page, 'systemctl disable --now old-portal; systemctl restart report')
+  await run(page, "mkdir /etc/systemd/system/greeter.service.d; printf '[Service]\\nExecStart=\\nExecStart=/usr/local/bin/greeter --config /etc/greeter/greeter.conf\\n' > /etc/systemd/system/greeter.service.d/fix.conf")
+  await run(page, 'systemctl daemon-reload; systemctl restart greeter')
   await expect(passed).toHaveCount(2, { timeout: 60_000 })
+})
 
-  await openTask('Survive a Reboot')
-  await run(page, 'systemctl enable report')
+test('a lab about a machine in emergency mode', async ({ page }) => {
+  test.setTimeout(20 * 60_000)
+  await startLab(page, '/labs/ex342/bootfail')
+  await consoleButton(page, 0).click({ timeout: 5 * 60_000 })
+  await expect(terminal(page)).toContainText('[root@server-0 ~]#', { timeout: 5 * 60_000 })
+
+  const openTask = (title) => page.getByRole('button', { name: title }).click()
+  const passed = page.locator('.exercise-card.passed')
+
+  await run(page, 'reboot')
+  await expect(terminal(page)).toContainText('press Control-D to continue', { timeout: 10 * 60_000 })
+  await run(page, 'redhat')
   await expect(passed).toHaveCount(1, { timeout: 60_000 })
+
+  await openTask('Find the Reason')
+  await run(page, 'journalctl -b -p warning --no-pager | tail -n 15')
+  await expect(passed).toHaveCount(1, { timeout: 60_000 })
+
+  await openTask('Correct /etc/fstab')
+  await run(page, 'sed -i "s|^UUID=[^ ]* /data ext4|UUID=$(blkid -s UUID -o value /dev/vdb) /data xfs|" /etc/fstab')
+  await run(page, 'systemctl daemon-reload; mount -a; systemctl default')
+  await expect(passed).toHaveCount(2, { timeout: 5 * 60_000 })
 })
 
 test('a lab about logical volumes on extra disks', async ({ page }) => {
@@ -150,7 +157,7 @@ test('a lab about logical volumes on extra disks', async ({ page }) => {
 
 test('a machine over SSH', async ({ page }) => {
   test.setTimeout(20 * 60_000)
-  await startLab(page, '/labs/ex342/servicefail')
+  await startLab(page, '/labs/ex342/libfail')
 
   await test.step('waits for the machine and does not run what was typed meanwhile', async () => {
     await sshButton(page).click({ timeout: 5 * 60_000 })
@@ -197,6 +204,29 @@ test('a machine over SSH', async ({ page }) => {
     await expect(terminal(page)).toContainText('Disconnected (code 1000)')
   })
 })
+
+// The only lab with two machines is made for this test.
+const twoMachinesLab = {
+  id: 'ex342_e2etwo',
+  title: 'Two machines',
+  type: 'lab',
+  parent: 'ex342',
+  slug: 'e2etwo',
+  content: [{
+    title: 'Task',
+    content: '```exercise\nid: 1.1\ndescription: Export /srv/nfs\n```\n\n```exercise\nid: 1.2\ndescription: Mount it\n```',
+  }],
+  exercises: [
+    { id: '1.1', type: 'check', asset: 'server-0', template: 'grep /srv/nfs /var/lib/nfs/etab' },
+    { id: '1.2', type: 'check', asset: 'server-1', template: 'findmnt --source server-0:/srv/nfs --mountpoint /mnt/nfs' },
+  ],
+  environment: {
+    duration: 30,
+    assets: ['server-0', 'server-1'].map((name) => ({
+      name, type: 'vm', image: 'centos-stream9', cpu: '1', memory: '1536Mi', disk: '5Gi', protocols: ['ssh', 'console'],
+    })),
+  },
+}
 
 // No lab of ours has an ordinary user yet, so this test brings its own.
 const userLab = {
