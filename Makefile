@@ -1,4 +1,4 @@
-.PHONY: dev dev-delete e2e labs-sync labs-test
+.PHONY: dev dev-delete e2e labs-sync labs-test backend-test
 
 # Local development at https://localhost:8443: a k3d cluster in Docker, updated on every
 # change. kind cannot run pods with user namespaces. `make dev VM=1` also installs KubeVirt for
@@ -38,3 +38,7 @@ labs-test:
 	python3 -m pytest scripts
 	python3 ./scripts/labs-sync.py --verify labs/definitions/
 	python3 -m pytest labs/tests
+
+# Needs Docker and: pip install -r labs/tests/requirements.txt
+backend-test:
+	python3 -m pytest services/backend/tests

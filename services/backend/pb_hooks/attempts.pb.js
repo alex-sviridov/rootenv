@@ -1,4 +1,4 @@
-// ─── Before update: users may only end an attempt ───────────────────────────
+// ─── Before update: users may only finish or end an attempt ─────────────────
 onRecordUpdateRequest((e) => {
     // Superusers and attempt-controller may write any field.
     const isService = e.auth && e.auth.getString("svc_role") === "attempt-controller"
@@ -9,9 +9,21 @@ onRecordUpdateRequest((e) => {
             throw new ForbiddenError(field + " is read-only")
         }
     }
-    // Starting an old attempt again would bypass the limit of one active attempt.
-    if (e.record.getString("desired_state") !== "decommissioned") {
-        throw new ForbiddenError("an attempt can only be decommissioned")
+    const before = e.record.original()
+    switch (e.record.getString("desired_state")) {
+    case "decommissioned":
+        break
+    case "finished":
+        if (before.getString("desired_state") !== "provisioned" || before.getString("current_state") !== "provisioned") {
+            throw new ForbiddenError("only a running attempt can be finished")
+        }
+        if ((JSON.parse(before.getString("final_check") || "null") || {}).state !== "open") {
+            throw new ForbiddenError("the lab has no final check")
+        }
+        break
+    default:
+        // Starting an old attempt again would bypass the limit of one active attempt.
+        throw new ForbiddenError("an attempt can only be finished or decommissioned")
     }
     e.next()
 }, "attempts")
@@ -20,6 +32,9 @@ onRecordUpdateRequest((e) => {
 onRecordCreateRequest((e) => {
     const auth = e.auth
     if (!auth) throw new UnauthorizedError("authentication required")
+
+    // Users may send any field, also a passed final check.
+    e.record.set("final_check", null)
 
     const labId = e.record.getString("lab")
     if (labId) {
@@ -34,6 +49,9 @@ onRecordCreateRequest((e) => {
             )
             if (labRecords.length > 0) {
                 e.record.set("lab_name", labRecords[0].getString("title"))
+                if (JSON.parse(labRecords[0].getString("final_page") || "null")) {
+                    e.record.set("final_check", { state: "open" })
+                }
             }
         } catch (_) {}
     }
