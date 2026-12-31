@@ -40,6 +40,7 @@ check() {
   fi
   next=$((tick + 5))
   # In the environment, unlike in the arguments, other users cannot read the script.
+  # shellcheck disable=SC2016 # The inner shell expands $CHECK.
   if CHECK=$4 timeout -k 1 10 sh -c 'eval "$CHECK"' > /dev/null 2>&1; then
     echo "$2"
     next=999999999
