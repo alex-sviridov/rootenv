@@ -86,8 +86,9 @@ Use `type: vm` when a lab needs a real system: systemd, SELinux, firewalld, LVM,
 - `ssh` is a normal terminal: it fills the window, and every click opens another one. It waits until the machine is ready, also after a reboot. It needs a running sshd and port 22, so always offer `console` too.
 - `console` is a serial line: 80×24, one window per machine. The page calls it `tty`.
 - `extraDisks` come without partitions or file systems and keep their content after a reboot. Their full size counts towards `labs.quota`, so keep them small: 1–2 GiB is enough for LVM. The small read-only disk after them belongs to cloud-init.
-- A mistake in `/etc/fstab` can keep the machine from booting, and the student has to start again. Ask for `findmnt --verify` and `mount -a` before a reboot.
+- A mistake in `/etc/fstab` can keep the machine from booting, and the student has to start again. Ask for `findmnt --verify` and `mount -a` before a reboot. If the lab is about such a failure, give root a password in `setup`: then `console` lets the student into emergency mode, see `ex342/bootfail.yaml`.
 - One lab may use 2 CPUs and 4 GiB of memory in total by default (`labs.maxCPU`, `labs.maxMemory` of the chart).
+- `setup` runs with `sh -ex`, and root can read its log. Begin it with `set +x` if it creates a secret.
 - `make labs-test` skips labs with virtual machines, because it runs in Docker. Start them with `make dev VM=1`.
 
 ## Exercises (auto-grading)

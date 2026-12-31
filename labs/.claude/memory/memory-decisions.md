@@ -27,3 +27,12 @@ labenv-operator used to override every image with `sleep infinity` and ignore `s
 - Disks have their own version in `labs.images` of the chart: publishing them with every release would make nodes download more than 1 GB again.
 - The build stage must be Fedora. On Debian virt-customize cannot set SELinux labels, so every machine relabels at boot.
 - The CentOS cloud image has nfs-utils but no firewalld or lvm2.
+
+## EX342 labs (2026-12-31)
+
+Six teaching labs, one topic each, replaced `nfsdebug11` and `servicefail`. Learned while testing them on AlmaLinux 10:
+
+- LVM ignores `global_filter` while the devices file is in use, the default since RHEL 9. `lvmrepair` sets `use_devicesfile = 0`.
+- `authselect check` looks at the links in `/etc/pam.d`, not at the content of the files. `faillock` breaks the links.
+- OpenSSH blocks an address after several wrong passwords, so `faillock` exempts localhost from `PerSourcePenalties`.
+- Emergency mode asks for root's password on the serial console, and the image has none: `bootfail` sets one.

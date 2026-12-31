@@ -1,0 +1,221 @@
+meta:
+  title: Accounts That Never Lock
+  description: Find out why wrong passwords do not lock an account, and give the login configuration back to authselect.
+
+content:
+  - title: See That Nothing Locks
+    content: |
+      On **server-0** accounts should lock after several wrong passwords. The security team says that `operator1` never does. Its password is `redhat123`.
+
+      Try it: log in over SSH and type a **wrong** password three times. The option makes SSH ask for a password instead of using keys:
+
+      ```bash
+      ssh -o PubkeyAuthentication=no operator1@localhost
+      ```
+
+      The module `pam_faillock` counts failures, and the command `faillock` shows them. The list stays empty:
+
+      ```bash
+      faillock --user operator1
+      ```
+
+      Programs such as `sshd`, `login` and `sudo` leave the password check to PAM. It runs through a *stack* of modules, which on RHEL is in two files:
+
+      | File | Used by |
+      |------|---------|
+      | `/etc/pam.d/password-auth` | Logins over the network, such as SSH |
+      | `/etc/pam.d/system-auth` | Local logins, `su` and `sudo` |
+
+      **Task:** Show the lines about `pam_faillock` in both files and see what is wrong with them.
+
+      ```bash
+      grep faillock /etc/pam.d/system-auth /etc/pam.d/password-auth
+      ```
+
+      ```exercise
+      description: Find the modules that are switched off
+      type: term
+      asset: server-0
+      template:
+      password-auth:#\s*auth\s.*pam_faillock\.so
+      ```
+
+  - title: Give PAM Back to authselect
+    content: |
+      Somebody edited these files by hand, although their first lines warn against it. Normally they are links to files in `/etc/authselect`:
+
+      ```bash
+      head -n 3 /etc/pam.d/system-auth
+      ls -l /etc/pam.d/
+      authselect current
+      authselect check
+      ```
+
+      `authselect current` still believes that the feature is on. `authselect check` sees that two of the links are gone: the editor has put ordinary files in their place. It looks at the links and not at every line, so `valid` alone does not prove that the content is right.
+
+      Removing the `#` signs would leave the files outside of `authselect`, and its next change would not reach them. Let `authselect` write the files again, from a *profile* and its *features*:
+
+      ```bash
+      authselect list
+      authselect select PROFILE FEATURE... --force
+      ```
+
+      `--force` overwrites whatever is there, and keeps a backup.
+
+      **Keep a second terminal open while you work on PAM.** A mistake can lock out everybody, and a session that is already open still works.
+
+      **Task:** Select the same profile with the same feature again, until `authselect check` finds nothing wrong.
+
+      ```exercise
+      description: Find the replaced files with authselect
+      type: term
+      asset: server-0
+      template:
+      is not a symbolic link
+      ```
+
+      ```exercise
+      description: The PAM files are as authselect wrote them, with faillock
+      type: check
+      asset: server-0
+      template:
+      authselect check && authselect current | grep with-faillock && grep -E '^auth .*pam_faillock' /etc/pam.d/password-auth
+      ```
+
+  - title: Set the Policy
+    content: |
+      The module is active again. How many failures it allows is in its own file, where every setting is explained in a comment:
+
+      ```bash
+      less /etc/security/faillock.conf
+      ```
+
+      | Setting | Meaning |
+      |---------|---------|
+      | `deny` | Failures until the account locks |
+      | `fail_interval` | Seconds in which these failures must happen |
+      | `unlock_time` | Seconds until the account unlocks by itself |
+
+      A line that begins with `#` shows the default and has no effect. The file is read at every login, so nothing needs a restart.
+
+      **Task:** Lock accounts after 5 failures, for 15 minutes.
+
+      ```exercise
+      description: Accounts lock after 5 failures
+      type: check
+      asset: server-0
+      path: /etc/security/faillock.conf
+      template:
+      grep -E '^\s*deny\s*=\s*5\s*$' /etc/security/faillock.conf
+      ```
+
+      ```exercise
+      description: They unlock after 15 minutes
+      type: check
+      asset: server-0
+      path: /etc/security/faillock.conf
+      template:
+      grep -E '^\s*unlock_time\s*=\s*900\s*$' /etc/security/faillock.conf
+      ```
+
+  - title: Test the Lock
+    content: |
+      A security setting that nobody has tested is only a hope. SSH asks three times per connection, so five wrong passwords take two connections:
+
+      ```bash
+      ssh -o PubkeyAuthentication=no operator1@localhost
+      faillock --user operator1
+      ```
+
+      Every line is one failure. `V` in the last column means that it is valid, so it counts.
+
+      **Task:** Type wrong passwords until five failures are listed. Then try the correct one, `redhat123`: it must be refused as well. SSH does not say why, or an attacker would learn something. The log does:
+
+      ```bash
+      journalctl --no-pager -b | grep pam_faillock
+      ```
+
+      ```exercise
+      description: operator1 is locked after five failures
+      type: check
+      asset: server-0
+      path: /run/faillock/operator1
+      template:
+      [ "$(faillock --user operator1 | grep -c ' V$')" -ge 5 ]
+      ```
+
+  - title: Unlock the Account
+    content: |
+      The user calls the help desk and does not want to wait for 15 minutes. `faillock` can also forget the failures of one user:
+
+      ```bash
+      faillock --user NAME --reset
+      ```
+
+      **Task:** Unlock `operator1`, log in with the correct password, and leave again with `exit`.
+
+      ```exercise
+      description: operator1 can log in again
+      type: check
+      asset: server-0
+      template:
+      [ -e /run/faillock/operator1 ] &&
+      [ "$(faillock --user operator1 | grep -c ' V$')" = 0 ] &&
+      journalctl -q -b | grep 'Accepted password for operator1'
+      ```
+
+finalCheck:
+  checks:
+    - description: authselect manages PAM, with the feature with-faillock
+      scripts:
+        - asset: server-0
+          script: |
+            authselect check && authselect current | grep with-faillock &&
+            readlink -f /etc/pam.d/system-auth | grep '^/etc/authselect/' &&
+            readlink -f /etc/pam.d/password-auth | grep '^/etc/authselect/'
+    - description: Local and network logins count failures
+      scripts:
+        - asset: server-0
+          script: |
+            for file in system-auth password-auth; do
+              grep -E '^auth\s+required\s+pam_faillock\.so\s+preauth' "/etc/pam.d/$file" || exit 1
+              grep -E '^auth\s+required\s+pam_faillock\.so\s+authfail' "/etc/pam.d/$file" || exit 1
+            done
+    - description: Accounts lock after 5 failures, for 15 minutes
+      scripts:
+        - asset: server-0
+          script: |
+            grep -E '^\s*deny\s*=\s*5\s*$' /etc/security/faillock.conf &&
+            grep -E '^\s*unlock_time\s*=\s*900\s*$' /etc/security/faillock.conf
+    - description: operator1 is not locked
+      scripts:
+        - asset: server-0
+          script: |
+            [ "$(faillock --user operator1 | grep -c ' V$')" = 0 ]
+
+environment:
+  duration: 45
+  assets:
+    - name: server-0
+      type: vm
+      image: almalinux10
+      cpu: "1"
+      memory: 1536Mi
+      disk: 5Gi
+      protocols:
+        - ssh
+        - console
+      setup: |
+        useradd operator1
+        echo operator1:redhat123 | chpasswd
+        # sshd would soon refuse connections from an address with so many wrong passwords.
+        cat > /etc/ssh/sshd_config.d/01-lab.conf <<'EOF'
+        PerSourcePenaltyExemptList 127.0.0.1,::1
+        Match User operator1
+            PasswordAuthentication yes
+        EOF
+        systemctl reload sshd
+
+        authselect select local with-faillock --force
+        # sed replaces the links with ordinary files, as many editors do.
+        sed -i 's/^auth .*pam_faillock\.so/#&/' /etc/pam.d/system-auth /etc/pam.d/password-auth

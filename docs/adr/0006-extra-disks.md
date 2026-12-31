@@ -36,5 +36,5 @@ KubeVirt does not count `emptyDisk` in the limits of the pod. The operator adds 
 
 ## Consequences
 
-- A mistake in `/etc/fstab` can stop the boot in emergency mode, where neither terminal lets the student in. Labs should ask for `findmnt --verify` and `mount -a` before a reboot.
-- `centos-stream9` has `lvm2`, `parted` and `gdisk`, but not `mdadm`, `cryptsetup`, `vdo` or `stratisd`. Labs about those need a new version of the image.
+- A mistake in `/etc/fstab` can stop the boot in emergency mode, where neither terminal lets the student in, unless `setup` has given root a password for the console. Labs should ask for `findmnt --verify` and `mount -a` before a reboot.
+- `centos-stream9` has `lvm2`, `parted` and `gdisk`, but not `mdadm`, `cryptsetup`, `vdo` or `stratisd`. Labs about those need a new version of the image. `almalinux10` has `lvm2` and `cryptsetup`.

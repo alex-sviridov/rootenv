@@ -1,0 +1,229 @@
+meta:
+  title: Volume Groups That Lost a Disk
+  description: Bring back a volume group that a filter hides from LVM, and another one whose disk has lost its label.
+
+content:
+  - title: See What LVM Is Missing
+    content: |
+      After somebody "tidied up" the LVM configuration of **server-0**, two file systems are gone: `/srv/data` and `/srv/vault`. Both are in `/etc/fstab`, with `nofail`, so the machine still boots. Begin with the first one, which is in the volume group `vg_data`:
+
+      ```bash
+      vgs
+      pvs
+      lsblk
+      ```
+
+      LVM keeps a description of the whole volume group on each of its disks. The disk that is left still knows its partner, and reports it as missing. The letter `p` in the column `Attr` stands for *partial*. A partial group is not activated at boot, because its data would have holes.
+
+      `lsblk` asks the kernel, not LVM. If a disk is there but LVM does not see it, then the disk is fine, and the configuration is not.
+
+      **Task:** Find the message about the missing disk, and compare `pvs` with `lsblk`.
+
+      ```exercise
+      description: LVM misses a disk of vg_data
+      type: term
+      asset: server-0
+      template:
+      (?i)couldn't find device with uuid
+      ```
+
+  - title: Correct the Filter
+    content: |
+      Two settings can keep LVM away from a disk:
+
+      | Setting | Meaning |
+      |---------|---------|
+      | The devices file, `/etc/lvm/devices/system.devices` | A list of disks that LVM may use, managed with `lvmdevices`. The default since RHEL 9 |
+      | `global_filter` in `/etc/lvm/lvm.conf` | Patterns of names to accept (`a`) or reject (`r`). Works only when the devices file is off |
+
+      `/etc/lvm/lvm.conf` has thousands of lines of comments. `lvmconfig` prints just the settings that somebody made:
+
+      ```bash
+      lvmconfig
+      ```
+
+      In a filter, `"r|^/dev/sda$|"` rejects the disk `/dev/sda`. The first pattern that matches decides, and a disk that matches none is accepted.
+
+      Edit the file, and let LVM check it afterwards:
+
+      ```bash
+      vim /etc/lvm/lvm.conf
+      lvmconfig --validate
+      vgs
+      ```
+
+      If the root file system is on LVM, the initramfs has a copy of this file, and a change also needs `dracut -f`. Here root is an ordinary partition.
+
+      **Task:** Remove the filter that hides the disk, so that `vg_data` is complete again.
+
+      ```exercise
+      description: vg_data has all of its disks
+      type: check
+      asset: server-0
+      template:
+      [ "$(vgs --noheadings -o pv_count,vg_missing_pv_count vg_data | tr -s ' ')" = " 2 0" ]
+      ```
+
+  - title: Activate the Volume
+    content: |
+      The group is complete, but its logical volume was left inactive at boot. An `a` in the fifth place of `Attr` means active:
+
+      ```bash
+      lvs
+      vgchange -ay GROUP
+      ```
+
+      Only then `/dev/GROUP/VOLUME` exists and can be mounted. `/etc/fstab` already has the line, so the mount point is enough:
+
+      ```bash
+      mount /srv/data
+      ls /srv/data
+      ```
+
+      **Task:** Activate `vg_data` and mount `/srv/data`.
+
+      ```exercise
+      description: /srv/data is mounted with its data
+      type: check
+      asset: server-0
+      template:
+      [ "$(findmnt -no SOURCE -M /srv/data)" = /dev/mapper/vg_data-lv_data ] && grep invoices /srv/data/README
+      ```
+
+  - title: Restore a Lost Label
+    content: |
+      The second group, `vg_secure`, does not appear at all, not even as partial. It had only one disk, `/dev/vdd`, and LVM no longer recognizes it:
+
+      ```bash
+      vgs vg_secure
+      pvs /dev/vdd
+      ```
+
+      A physical volume starts with a *label* that holds its UUID. Something has overwritten it. The data behind it is untouched, and LVM writes a copy of its metadata to the system disk after every change:
+
+      | Directory | Content |
+      |-----------|---------|
+      | `/etc/lvm/backup` | The latest state of every group |
+      | `/etc/lvm/archive` | Earlier states |
+
+      ```bash
+      vgcfgrestore --list GROUP
+      less /etc/lvm/backup/GROUP
+      ```
+
+      Under `physical_volumes` the file names the UUID of the disk, in the line `id = "..."`. It is not the first `id` in the file: that one belongs to the group.
+
+      The repair has two steps. First give the disk its label back with the **old** UUID, then write the metadata of the group:
+
+      ```bash
+      pvcreate --uuid UUID --restorefile FILE DEVICE
+      vgcfgrestore GROUP
+      ```
+
+      A plain `pvcreate` would give the disk a new UUID that the group does not know. Never run `mkfs` or `vgcreate` here: they would destroy what you want to save.
+
+      **Task:** Restore `vg_secure`, activate it, and mount `/srv/vault`.
+
+      ```exercise
+      description: The disk has its old UUID again
+      type: check
+      asset: server-0
+      template:
+      [ "$(pvs --noheadings -o pv_uuid /dev/vdd | tr -d ' ')" = "$(cat /var/lib/vault-uuid)" ]
+      ```
+
+      ```exercise
+      description: /srv/vault is mounted with its data
+      type: check
+      asset: server-0
+      template:
+      [ "$(findmnt -no SOURCE -M /srv/vault)" = /dev/mapper/vg_secure-lv_vault ] && grep contracts /srv/vault/README
+      ```
+
+  - title: Survive a Reboot
+    content: |
+      At boot LVM activates every complete group by itself, and then `/etc/fstab` can mount the volumes.
+
+      **Task:** Run `reboot`, wait for the prompt, and check both with `df -h /srv/data /srv/vault`.
+
+      ```exercise
+      description: After a reboot both file systems are mounted
+      type: check
+      asset: server-0
+      template:
+      ! cmp -s /proc/sys/kernel/random/boot_id /var/lib/first-boot && mountpoint /srv/data && mountpoint /srv/vault
+      ```
+
+finalCheck:
+  content: |
+    The machine is checked as you leave it. If it is still booting, wait for the prompt before you finish.
+  checks:
+    - description: The configuration of LVM is valid
+      scripts:
+        - asset: server-0
+          script: lvmconfig --validate
+    - description: vg_data is complete
+      scripts:
+        - asset: server-0
+          script: |
+            [ "$(vgs --noheadings -o pv_count,vg_missing_pv_count vg_data | tr -s ' ')" = " 2 0" ]
+    - description: /srv/data is mounted with its original data
+      scripts:
+        - asset: server-0
+          script: |
+            [ "$(findmnt -no SOURCE -M /srv/data)" = /dev/mapper/vg_data-lv_data ] &&
+            findmnt --fstab -M /srv/data && grep invoices /srv/data/README
+    - description: The disk of vg_secure has its original UUID
+      scripts:
+        - asset: server-0
+          script: |
+            [ "$(pvs --noheadings -o pv_uuid /dev/vdd | tr -d ' ')" = "$(cat /var/lib/vault-uuid)" ]
+    - description: /srv/vault is mounted with its original data
+      scripts:
+        - asset: server-0
+          script: |
+            [ "$(findmnt -no SOURCE -M /srv/vault)" = /dev/mapper/vg_secure-lv_vault ] &&
+            findmnt --fstab -M /srv/vault && grep contracts /srv/vault/README
+
+environment:
+  duration: 60
+  assets:
+    - name: server-0
+      type: vm
+      image: almalinux10
+      cpu: "1"
+      memory: 1536Mi
+      disk: 5Gi
+      extraDisks: [1Gi, 1Gi, 1Gi]
+      protocols:
+        - ssh
+        - console
+      setup: |
+        cat /proc/sys/kernel/random/boot_id > /var/lib/first-boot
+
+        # LVM ignores filters while it uses the devices file.
+        sed -i '/^devices {/a\	use_devicesfile = 0' /etc/lvm/lvm.conf
+
+        vgcreate vg_data /dev/vdb /dev/vdc
+        lvcreate -y -l 100%FREE -n lv_data vg_data
+        vgcreate vg_secure /dev/vdd
+        lvcreate -y -l 80%FREE -n lv_vault vg_secure
+        mkfs.xfs -q /dev/vg_data/lv_data
+        mkfs.xfs -q /dev/vg_secure/lv_vault
+        mkdir /srv/data /srv/vault
+        cat >> /etc/fstab <<'EOF'
+        /dev/vg_data/lv_data /srv/data xfs defaults,nofail 0 0
+        /dev/vg_secure/lv_vault /srv/vault xfs defaults,nofail 0 0
+        EOF
+        systemctl daemon-reload
+        mount /srv/data
+        mount /srv/vault
+        echo "invoices of this year" > /srv/data/README
+        echo "contracts, keep for ten years" > /srv/vault/README
+        umount /srv/data /srv/vault
+        pvs --noheadings -o pv_uuid /dev/vdd | tr -d ' ' > /var/lib/vault-uuid
+        vgchange -an vg_data vg_secure
+
+        dd if=/dev/zero of=/dev/vdd bs=512 seek=1 count=1 conv=fsync
+        sed -i '/^devices {/a\	global_filter = [ "r|^/dev/vdc$|" ]' /etc/lvm/lvm.conf
+        lvmconfig --validate

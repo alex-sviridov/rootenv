@@ -1,0 +1,187 @@
+meta:
+  title: A System That Does Not Boot
+  description: Follow a machine into emergency mode, find the bad line in /etc/fstab and bring the system back.
+
+content:
+  - title: Follow the Boot
+    content: |
+      During the last maintenance somebody added a file system to `/etc/fstab` on **server-0**. The machine has not been rebooted since, so nobody knows yet that it will not come back.
+
+      Open the `tty` terminal for this lab. It is the serial console of the machine, which works without a network and shows everything from the first second of the boot. `ssh` needs a system that has booted.
+
+      The password of root is `redhat`. You will need it.
+
+      ```bash
+      reboot
+      ```
+
+      The boot stops for a while: systemd waits for a disk, by default for a minute and a half, here for 20 seconds. Then it gives up:
+
+      ```
+      Give root password for maintenance
+      (or press Control-D to continue):
+      ```
+
+      This is *emergency mode*. A file system in `/etc/fstab` is required unless its line says otherwise. If one cannot be mounted, `local-fs.target` fails, and systemd starts `emergency.target`: a single shell and almost nothing else.
+
+      **Task:** Reboot, wait for emergency mode, and log in on the console with root's password.
+
+      ```exercise
+      description: The machine is in emergency mode
+      type: term
+      asset: server-0
+      template:
+      Give root password for maintenance
+      ```
+
+  - title: Find the Reason
+    content: |
+      The usual first question has a surprising answer here, an empty list:
+
+      ```bash
+      systemctl --failed --no-pager
+      ```
+
+      systemd turns every line of `/etc/fstab` into a unit named after its mount point, so `/srv/web` would become `srv-web.mount`. When its disk does not appear, the mount is never tried. It is not a failed unit, but one with a failed *dependency*, and only the journal tells:
+
+      ```bash
+      journalctl -b -p warning --no-pager | tail -n 15
+      ```
+
+      Read from the top: the first message is the cause, and the others follow from it.
+
+      ```bash
+      systemctl status --no-pager UNIT
+      ```
+
+      **Task:** Find the mount point that stopped the boot in the journal.
+
+      ```exercise
+      description: Find the mount that failed
+      type: term
+      asset: server-0
+      template:
+      Dependency failed for (data\.mount|/data)
+      ```
+
+  - title: Correct /etc/fstab
+    content: |
+      Compare the line with the disks that the machine really has:
+
+      ```bash
+      cat /etc/fstab
+      lsblk -f
+      ```
+
+      `findmnt` checks the file without mounting anything. Run it again after every correction: it can compare the type only when it has found the disk, so one mistake may hide another.
+
+      ```bash
+      findmnt --verify
+      ```
+
+      If the root file system is read-only, make it writable first with `mount -o remount,rw /`.
+
+      Do not delete the line: the file system is needed, and its files must stay. After the change, tell systemd about it and try the mount:
+
+      ```bash
+      systemctl daemon-reload
+      mount -a
+      ls /data
+      ```
+
+      When `mount -a` is silent, leave emergency mode. `systemctl default` continues to the normal system:
+
+      ```bash
+      systemctl default
+      ```
+
+      **Task:** Correct the line for `/data`, so that it names the disk by its `UUID` and has the right type. Then continue the boot.
+
+      ```exercise
+      description: /etc/fstab describes the file system correctly
+      type: check
+      asset: server-0
+      template:
+      [ "$(findmnt --fstab --evaluate -no SOURCE,FSTYPE -M /data | tr -s ' ')" = "/dev/vdb xfs" ] && grep -E '^UUID=\S+\s+/data\s' /etc/fstab
+      ```
+
+      ```exercise
+      description: /data is mounted with its data
+      type: check
+      asset: server-0
+      template:
+      grep measurements /data/README && systemctl is-active multi-user.target
+      ```
+
+  - title: Boot Without Help
+    content: |
+      The system runs, but you brought it there by hand. Only a complete boot proves the repair.
+
+      A file system that the system can do without should have the option `nofail`. Then a missing disk costs you that file system, and not the whole machine. For `/data` the company wants to notice at once, so it stays required.
+
+      **Task:** Run `reboot`. This time the prompt must appear without emergency mode. Check that no unit has failed:
+
+      ```bash
+      systemctl is-system-running
+      systemctl --failed --no-pager
+      ```
+
+      ```exercise
+      description: The machine boots with /data and without failed units
+      type: check
+      asset: server-0
+      template:
+      [ "$(stat -c %Y /etc/fstab)" -lt "$(awk '$1 == "btime" { print $2 }' /proc/stat)" ] &&
+      mountpoint /data && [ "$(systemctl is-system-running)" = running ]
+      ```
+
+finalCheck:
+  content: |
+    The machine is checked as you leave it. If it is still booting, wait for the prompt before you finish.
+  checks:
+    - description: The system runs without failed units
+      scripts:
+        - asset: server-0
+          script: |
+            systemctl is-active multi-user.target && [ -z "$(systemctl list-units --failed --no-legend)" ]
+    - description: /etc/fstab has one line for /data, with the UUID and the type xfs
+      scripts:
+        - asset: server-0
+          script: |
+            [ "$(grep -cE '^[^#]\S*\s+/data\s' /etc/fstab)" = 1 ] &&
+            grep -E "^UUID=\"?$(blkid -s UUID -o value /dev/vdb)\"?\s+/data\s+xfs\s" /etc/fstab
+    - description: /data is required at boot, so a missing disk does not go unnoticed
+      scripts:
+        - asset: server-0
+          script: |
+            findmnt --fstab -M /data && ! findmnt --fstab -no OPTIONS -M /data | grep -wE 'nofail|noauto'
+    - description: The original data is mounted at /data
+      scripts:
+        - asset: server-0
+          script: |
+            [ "$(findmnt -no SOURCE -M /data)" = /dev/vdb ] && grep measurements /data/README
+
+environment:
+  duration: 60
+  assets:
+    - name: server-0
+      type: vm
+      image: almalinux10
+      cpu: "1"
+      memory: 1536Mi
+      disk: 5Gi
+      extraDisks: [1Gi]
+      protocols:
+        - ssh
+        - console
+      setup: |
+        # Emergency mode asks for it, and the image has no password for root.
+        echo root:redhat | chpasswd
+
+        mkfs.xfs -q /dev/vdb
+        mkdir /data
+        mount /dev/vdb /data
+        echo "measurements of the last ten years" > /data/README
+        umount /data
+        echo "UUID=$(cat /proc/sys/kernel/random/uuid) /data ext4 defaults,x-systemd.device-timeout=20s 0 2" >> /etc/fstab
+        systemctl daemon-reload
