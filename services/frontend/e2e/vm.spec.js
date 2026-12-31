@@ -140,6 +140,12 @@ test('a lab about logical volumes on extra disks', async ({ page }) => {
   await expect(passed).toHaveCount(0)
   await run(page, 'reboot')
   await expect(passed).toHaveCount(1, { timeout: 10 * 60_000 })
+
+  await openTask('Final check')
+  await page.getByRole('button', { name: 'Finish and check' }).click()
+  await page.getByRole('button', { name: 'Yes, finish' }).click()
+  await expect(page.getByText('The lab is finished, its terminals are closed.')).toBeVisible()
+  await expect(page.getByText('3 of 3 passed')).toBeVisible({ timeout: 3 * 60_000 })
 })
 
 test('a machine over SSH', async ({ page }) => {
