@@ -69,10 +69,11 @@ content:
 
       ```exercise
       description: Set /tmp/labfile permissions to 750
-      type: term
+      type: check
       asset: server-0
+      path: /tmp/labfile
       template:
-      chmod\s+750\s+/tmp/labfile
+      [ "$(stat -c %a /tmp/labfile)" = 750 ]
       ```
 
   - title: Special Permission Bits
@@ -98,10 +99,11 @@ content:
 
       ```exercise
       description: Create /tmp/shared with mode 1775
-      type: term
+      type: check
       asset: server-0
+      path: /tmp/shared
       template:
-      chmod\s+1775\s+/tmp/shared
+      [ "$(stat -c %F:%a /tmp/shared)" = directory:1775 ]
       ```
 
   - title: Default Permissions with umask
@@ -125,11 +127,12 @@ content:
       **Task:** Set `umask 027`, create `/tmp/umasktest`, confirm it has `640` permissions.
 
       ```exercise
-      description: Set umask to 027 and create /tmp/umasktest
-      type: term
+      description: Create /tmp/umasktest with mode 640 using umask 027
+      type: check
       asset: server-0
+      path: /tmp/umasktest
       template:
-      umask\s+027
+      [ "$(stat -c %a /tmp/umasktest)" = 640 ]
       ```
 
 environment:
