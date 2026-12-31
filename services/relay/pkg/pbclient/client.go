@@ -29,34 +29,40 @@ func New(baseURL string) *Client {
 	}
 }
 
-// Authorize returns the ID of the user the token belongs to, provided that
-// this user owns the attempt.
-func (c *Client) Authorize(ctx context.Context, token, attemptID string) (string, error) {
+// Access is what a user may do with an attempt.
+type Access struct {
+	UserID   string
+	Finished bool // the user has ended the work, so there are no more terminals
+}
+
+// Authorize returns the user the token belongs to, provided that this user owns the attempt.
+func (c *Client) Authorize(ctx context.Context, token, attemptID string) (Access, error) {
 	var auth struct {
 		Record struct {
 			ID string `json:"id"`
 		} `json:"record"`
 	}
 	if err := c.do(ctx, http.MethodPost, "/api/collections/users/auth-refresh", token, ErrUnauthorized, &auth); err != nil {
-		return "", err
+		return Access{}, err
 	}
 	if auth.Record.ID == "" {
-		return "", errors.New("auth-refresh returned an empty user id")
+		return Access{}, errors.New("auth-refresh returned an empty user id")
 	}
 
 	var attempt struct {
-		User string `json:"user"`
+		User         string `json:"user"`
+		DesiredState string `json:"desired_state"`
 	}
 	path := "/api/collections/attempts/records/" + url.PathEscape(attemptID)
 	if err := c.do(ctx, http.MethodGet, path, token, ErrForbidden, &attempt); err != nil {
-		return "", err
+		return Access{}, err
 	}
 	// PocketBase's viewRule lets service accounts read any attempt, so the
 	// owner is compared here as well.
 	if attempt.User != auth.Record.ID {
-		return "", ErrForbidden
+		return Access{}, ErrForbidden
 	}
-	return auth.Record.ID, nil
+	return Access{UserID: auth.Record.ID, Finished: attempt.DesiredState == "finished"}, nil
 }
 
 // do sends a request with the user's token and decodes the response into out.

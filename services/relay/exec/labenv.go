@@ -48,11 +48,17 @@ type labEnvironment struct {
 			User      string   `json:"user"`
 			Protocols []string `json:"protocols"`
 		} `json:"assets"`
-		Exercises []exercise `json:"exercises"`
+		Exercises  []exercise `json:"exercises"`
+		FinalCheck []struct {
+			ID      string        `json:"id"`
+			Scripts []finalScript `json:"scripts"`
+		} `json:"finalCheck"`
+		Finished bool `json:"finished"`
 	} `json:"spec"`
 	Status struct {
 		Assets []struct {
 			Name  string `json:"name"`
+			Phase string `json:"phase"`
 			Ready bool   `json:"ready"`
 		} `json:"assets"`
 		PassedExercises []string `json:"passedExercises"`
@@ -65,6 +71,11 @@ type exercise struct {
 	Asset    string `json:"asset"`
 	Path     string `json:"path"`
 	Template string `json:"template"`
+}
+
+type finalScript struct {
+	Asset  string `json:"asset"`
+	Script string `json:"script"`
 }
 
 // get returns errNoLab if the lab is gone.

@@ -40,16 +40,16 @@ func (b *echoBackend) Serve(ctx context.Context, conn *websocket.Conn, s Session
 // fakeAuth knows one user, "user1" with token "good", who owns attempt1.
 type fakeAuth struct{}
 
-func (fakeAuth) Authorize(_ context.Context, token, attemptID string) (string, error) {
+func (fakeAuth) Authorize(_ context.Context, token, attemptID string) (pbclient.Access, error) {
 	switch {
 	case token == "outage":
-		return "", errors.New("pocketbase is down")
+		return pbclient.Access{}, errors.New("pocketbase is down")
 	case token != "good":
-		return "", pbclient.ErrUnauthorized
+		return pbclient.Access{}, pbclient.ErrUnauthorized
 	case attemptID != "attempt1":
-		return "", pbclient.ErrForbidden
+		return pbclient.Access{}, pbclient.ErrForbidden
 	}
-	return "user1", nil
+	return pbclient.Access{UserID: "user1"}, nil
 }
 
 func newServer(t *testing.T, h *Handler) string {
@@ -203,5 +203,19 @@ func TestHandler_pings(t *testing.T) {
 	case <-b.ended:
 	case <-time.After(2 * time.Second):
 		t.Fatal("a client that does not answer pings was kept")
+	}
+}
+
+func TestHandler_tells_the_browser_that_the_lab_is_finished(t *testing.T) {
+	backend := newEchoBackend()
+	backend.err = ErrFinished
+	conn, _ := dial(t, newServer(t, &Handler{Backend: backend})+"/relay/exec/attempt1/main/", "good", nil)
+	if conn == nil {
+		t.Fatal("no connection")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if _, _, err := conn.Read(ctx); websocket.CloseStatus(err) != StatusFinished {
+		t.Errorf("read: %v, want close code %d", err, StatusFinished)
 	}
 }

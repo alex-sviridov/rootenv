@@ -48,3 +48,10 @@ client-go's SPDY round tripper keeps its connection in a field and is not safe f
 - The loop in the server stops when its stdin ends. Never close stdin early, and never let it run without `cat` at the end.
 - The script goes through stdin and the environment, not through arguments: other users can read those.
 - IDs printed by the loop are not trusted; `attempt.pass` accepts only `check` tasks of that server.
+
+## Final check (2026-12-31, ADR 0007)
+- `Sessions.start` puts the session into the map first and asks the watcher afterwards; the watcher remembers a lab first and calls `Close` afterwards. Keep both orders, or a terminal can stay open in a finished lab.
+- The watcher does not stop on SIGTERM: a draining relay-exec keeps terminals for hours.
+- After every interruption the watcher lists again instead of resuming, so it needs no bookmarks and no handling of expired versions.
+- Only an exit status is a result. A signal over SSH means a reboot, everything else a lost connection: both are tried again.
+- Over SSH stdin of a script stays open, so a script for `sh` must end with `exit`.

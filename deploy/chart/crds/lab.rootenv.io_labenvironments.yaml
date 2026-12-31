@@ -440,6 +440,8 @@ spec:
         x-kubernetes-validations:
         - message: name must be 1-40 lowercase letters or digits
           rule: self.metadata.name.matches('^[a-z0-9]{1,40}$')
+    selectableFields:
+    - jsonPath: .spec.finished
     served: true
     storage: true
     subresources:

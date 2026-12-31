@@ -22,20 +22,21 @@ func TestAuthorize(t *testing.T) {
 	tests := []struct {
 		name          string
 		auth, attempt response
-		wantUser      string
+		want          pbclient.Access
 		wantErr       error
 	}{
-		{"owner", user, response{200, `{"user":"user1"}`}, "user1", nil},
-		{"another owner", user, response{200, `{"user":"user2"}`}, "", pbclient.ErrForbidden},
-		{"attempt without owner", user, response{200, `{}`}, "", pbclient.ErrForbidden},
-		{"attempt not found", user, response{404, `{}`}, "", pbclient.ErrForbidden},
-		{"attempt forbidden", user, response{403, `{}`}, "", pbclient.ErrForbidden},
-		{"attempt lookup fails", user, response{500, `{}`}, "", other},
-		{"attempt is not json", user, response{200, `oops`}, "", other},
-		{"token rejected", response{401, `{}`}, response{200, `{"user":"user1"}`}, "", pbclient.ErrUnauthorized},
-		{"token forbidden", response{403, `{}`}, response{200, `{"user":"user1"}`}, "", pbclient.ErrUnauthorized},
-		{"auth fails", response{500, `{}`}, response{200, `{"user":"user1"}`}, "", other},
-		{"empty user and owner", response{200, `{}`}, response{200, `{}`}, "", other},
+		{"owner", user, response{200, `{"user":"user1"}`}, pbclient.Access{UserID: "user1"}, nil},
+		{"finished", user, response{200, `{"user":"user1","desired_state":"finished"}`}, pbclient.Access{UserID: "user1", Finished: true}, nil},
+		{"another owner", user, response{200, `{"user":"user2"}`}, pbclient.Access{}, pbclient.ErrForbidden},
+		{"attempt without owner", user, response{200, `{}`}, pbclient.Access{}, pbclient.ErrForbidden},
+		{"attempt not found", user, response{404, `{}`}, pbclient.Access{}, pbclient.ErrForbidden},
+		{"attempt forbidden", user, response{403, `{}`}, pbclient.Access{}, pbclient.ErrForbidden},
+		{"attempt lookup fails", user, response{500, `{}`}, pbclient.Access{}, other},
+		{"attempt is not json", user, response{200, `oops`}, pbclient.Access{}, other},
+		{"token rejected", response{401, `{}`}, response{200, `{"user":"user1"}`}, pbclient.Access{}, pbclient.ErrUnauthorized},
+		{"token forbidden", response{403, `{}`}, response{200, `{"user":"user1"}`}, pbclient.Access{}, pbclient.ErrUnauthorized},
+		{"auth fails", response{500, `{}`}, response{200, `{"user":"user1"}`}, pbclient.Access{}, other},
+		{"empty user and owner", response{200, `{}`}, response{200, `{}`}, pbclient.Access{}, other},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -55,8 +56,8 @@ func TestAuthorize(t *testing.T) {
 			defer srv.Close()
 
 			got, err := pbclient.New(srv.URL+"/").Authorize(context.Background(), "token", "attempt1")
-			if got != tc.wantUser {
-				t.Errorf("user = %q, want %q", got, tc.wantUser)
+			if got != tc.want {
+				t.Errorf("access = %+v, want %+v", got, tc.want)
 			}
 			switch {
 			case tc.wantErr == other:

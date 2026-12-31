@@ -65,10 +65,7 @@ func (c *Checks) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if len(exercises) == 0 {
 		return
 	}
-	runner := c.Containers
-	if env.isMachine(target.Asset) {
-		runner = c.Machines
-	}
+	runner := c.runner(env, target.Asset)
 	if runner == nil {
 		log.Error("checks of a virtual machine need an SSH key")
 		http.Error(w, "virtual machines are not enabled", http.StatusNotImplemented)
@@ -97,6 +94,14 @@ func (c *Checks) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		log.Info("checks ended")
 	}
+}
+
+// runner returns nil if there is no way into the server.
+func (c *Checks) runner(env *labEnvironment, asset string) Runner {
+	if env.isMachine(asset) {
+		return c.Machines
+	}
+	return c.Containers
 }
 
 func (e *labEnvironment) ready(asset string) bool {

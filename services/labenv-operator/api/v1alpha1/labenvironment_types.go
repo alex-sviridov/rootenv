@@ -227,6 +227,7 @@ type AssetStatus struct {
 // +kubebuilder:subresource:status
 // +kubebuilder:validation:XValidation:rule="self.metadata.name.matches('^[a-z0-9]{1,40}$')",message="name must be 1-40 lowercase letters or digits"
 // +kubebuilder:resource:scope=Namespaced,shortName=labenv
+// +kubebuilder:selectablefield:JSONPath=`.spec.finished`
 // +kubebuilder:printcolumn:name="Ready",type=string,JSONPath=`.status.ready`
 // +kubebuilder:printcolumn:name="Status",type=string,JSONPath=`.status.phase`
 // +kubebuilder:printcolumn:name="Owner",type=string,JSONPath=`.spec.ownerName`,priority=1
