@@ -102,6 +102,44 @@ test('an exercise that checks the server', async ({ page }) => {
   await expect(provision(page)).toBeVisible({ timeout: 30_000 })
 })
 
+test('the final check of a lab', async ({ page, context }) => {
+  await register(page, newEmail())
+  await page.goto('/labs/ex200/rhcsa1')
+  const finalCheck = page.getByRole('button', { name: /^Final check/ })
+  await finalCheck.click()
+  await expect(page.getByRole('button', { name: 'Finish and check' })).toBeDisabled()
+  await startLab(page)
+  await openTerminal(page)
+  await page.keyboard.type('touch /tmp/labfile; chown bob:wheel /tmp/labfile; chmod 750 /tmp/labfile; mkdir -m 1775 /tmp/shared; echo do""ne\n')
+  await expect(terminal(page)).toContainText('done')
+
+  const otherWindow = await context.newPage()
+  await otherWindow.goto('/labs/ex200/rhcsa1')
+  await openTerminal(otherWindow)
+
+  await page.getByRole('button', { name: 'Finish and check' }).click()
+  await expect(page.getByText('/tmp/umasktest has mode 640')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Yes, finish' }).click()
+
+  for (const window of [page, otherWindow]) {
+    await expect(window.getByText('The lab is finished, its terminals are closed.')).toBeVisible()
+    await expect(window.getByRole('button', { name: 'exec', exact: true })).toHaveCount(0)
+  }
+  const showsResult = async () => {
+    await expect(page.getByText('2 of 3 passed')).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByRole('listitem').filter({ hasText: '/tmp/umasktest' })).toContainText('Failed')
+  }
+  await showsResult()
+
+  await test.step('the result stays after the lab', async () => {
+    await decommission(page).click()
+    await expect(provision(page)).toBeVisible({ timeout: 30_000 })
+    await page.reload()
+    await finalCheck.click()
+    await showsResult()
+  })
+})
+
 test('signing out leaves nothing behind', async ({ page, context }) => {
   const email = newEmail()
   await register(page, email)
