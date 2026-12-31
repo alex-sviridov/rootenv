@@ -1,6 +1,6 @@
 # ADR 0007: Final check of a lab
 
-- **Status:** accepted, implemented except for the web page
+- **Status:** accepted, implemented
 - **Date:** 2026-12-31
 
 ## Context

@@ -17,5 +17,8 @@ export const fetchActiveAttempt = () =>
 export const decommissionAttempt = (attemptId) =>
   pb.collection('attempts').update(attemptId, { desired_state: 'decommissioned' })
 
+export const finishAttempt = (attemptId) =>
+  pb.collection('attempts').update(attemptId, { desired_state: 'finished' })
+
 export const subscribeToAttempt = (attemptId, callback) =>
   pb.collection('attempts').subscribe(attemptId, callback)

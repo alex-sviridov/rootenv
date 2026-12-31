@@ -8,6 +8,7 @@ defineProps({
   activeTabId: { type: String, default: null },
   limitError: { type: String, default: null },
   attemptId: { type: String, default: null },
+  isFinished: { type: Boolean, default: false },
 })
 
 const emit = defineEmits(['select-tab', 'close-tab', 'move-tab'])
@@ -90,6 +91,7 @@ function onDragEnd() {
       </template>
       <div v-else class="flex items-center justify-center h-full px-6 text-center">
         <span v-if="limitError" class="text-xs text-amber-400">{{ limitError }}</span>
+        <span v-else-if="isFinished" class="text-xl text-slate-600">The lab is finished, its terminals are closed.</span>
         <span v-else class="text-xl text-slate-600">No active terminal connection — click a protocol badge on a provisioned server to connect.</span>
       </div>
     </div>

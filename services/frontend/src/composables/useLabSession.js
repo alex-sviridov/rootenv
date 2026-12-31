@@ -19,7 +19,17 @@ export function useLabSession() {
 
   const attemptId = computed(() => attemptsStore.lastAttempt?.id ?? null)
 
-  const currentTask = computed(() => lab.value?.content?.[selectedTask.value] ?? null)
+  const hasFinalCheck = computed(() => !!lab.value?.final_page)
+  const isFinalTask = computed(() => hasFinalCheck.value && selectedTask.value === lab.value.content.length)
+  const isFinished = computed(() => attemptsStore.lastAttempt?.desired_state === 'finished')
+
+  const currentTask = computed(() => {
+    if (isFinalTask.value) return { title: 'Final check', content: lab.value.final_page.content }
+    return lab.value?.content?.[selectedTask.value] ?? null
+  })
+
+  // relay-exec closes the terminals too, also those in other windows.
+  watch(isFinished, (finished) => { if (finished) resetTabs() })
 
   let graderConnection = null
   let graderConnectedForId = null
@@ -91,6 +101,6 @@ export function useLabSession() {
   return {
     lab, selectedTask, currentTask, error,
     tabs, activeTabId, limitError, openTab, selectTab, closeTab, moveTab,
-    attemptId, grades,
+    attemptId, grades, hasFinalCheck, isFinalTask, isFinished,
   }
 }

@@ -19,6 +19,8 @@ const attempts = useAttemptsStore()
 
 const attemptState = computed(() => attempts.lastAttempt?.current_state ?? null)
 
+const isFinished = computed(() => attempts.lastAttempt?.desired_state === 'finished')
+
 const runningAttempt = computed(() => {
   const a = attempts.lastAttempt
   return a && attemptState.value !== 'decommissioned' ? a : null
@@ -55,7 +57,7 @@ async function refresh() {
   <div class="shrink-0 border-t border-slate-800">
 
     <LabSessionHeader
-      :state="attemptState"
+      :state="isFinished && attemptState === 'provisioned' ? 'finished' : attemptState"
       :expires-in="expiresIn"
       :loading="attempts.loading"
       @refresh="refresh"
@@ -81,6 +83,7 @@ async function refresh() {
           v-for="server in attempts.servers"
           :key="server.name"
           :server="server"
+          :is-finished="isFinished"
           @open-tab="emit('open-tab', $event)"
         />
       </div>

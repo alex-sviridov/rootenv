@@ -214,6 +214,16 @@ describe('useTerminalConnection', () => {
     unmount()
   })
 
+  it('explains that the lab is finished', async () => {
+    const { result, unmount } = withSetup(() => useTerminalConnection('atm_123', 'workstation', 'exec'))
+    await flushPromises()
+    MockWebSocket.lastInstance.onclose({ code: 4001, reason: 'the lab is finished' })
+    const output = result.terminal.buffer.join('')
+    expect(output).toContain('The lab is finished')
+    expect(output).not.toContain('Disconnected')
+    unmount()
+  })
+
   it('writes connection error on ws error', async () => {
     const { result, unmount } = withSetup(() => useTerminalConnection('atm_123', 'workstation', 'exec'))
     await flushPromises()

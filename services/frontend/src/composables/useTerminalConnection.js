@@ -8,6 +8,7 @@ import { openRelay } from '@/lib/relay'
 const SCROLLBACK_LINES = 10000
 const FONT_SIZE = 12
 const CONSOLE_FONT_SIZE = { min: 10, max: 20 }
+const CLOSE_FINISHED = 4001 // sent by relay-exec
 const CONSOLE_NOTE_ROWS = 3 // room for the note below the console, see TerminalPanel.vue
 
 // `protocol` is "exec", a shell in a container, "ssh", a shell in a virtual machine, or
@@ -82,6 +83,10 @@ export function useTerminalConnection(attemptId, assetName, protocol) {
 
     ws.onclose = (e) => {
       if (isUnmounting) return
+      if (e.code === CLOSE_FINISHED) {
+        terminal.writeln('\r\nThe lab is finished, its terminals are closed.')
+        return
+      }
       if (isConsole && e.code === 1000) {
         terminal.writeln('\r\nThe console was closed: the server stopped, or its console was opened in another window.')
         return

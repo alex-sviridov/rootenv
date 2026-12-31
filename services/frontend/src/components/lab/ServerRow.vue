@@ -7,13 +7,14 @@ import {
 } from '@/config/labStates'
 import { protocolConfig } from '@/config/protocols'
 
-defineProps({
+const props = defineProps({
   server: { type: Object, required: true },
+  isFinished: { type: Boolean, default: false }, // no more terminals
 })
 defineEmits(['open-tab'])
 
 const visibleProtocols = (server) =>
-  (server.protocols ?? []).filter(p => p !== 'none')
+  props.isFinished ? [] : (server.protocols ?? []).filter(p => p !== 'none')
 </script>
 
 <template>
