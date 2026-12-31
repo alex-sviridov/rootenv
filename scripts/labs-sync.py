@@ -10,6 +10,7 @@ from pocketbase import api, authenticate, check_available, load_env
 from labs_sync_exercises import (
     exercise_type_errors, extract_exercises, rewrite_content_with_placeholders, validate_exercise_assets,
 )
+from labs_sync_final_check import final_check_errors, final_check_fields
 
 _SLUG_RE = re.compile(r'^[A-Za-z0-9]+$')
 
@@ -145,15 +146,17 @@ def validate_lab(path: Path) -> bool:
                         if setup is not None and not isinstance(setup, str):
                             errors.append(f"environment.assets[{i}].setup must be a string")
                         errors.extend(f"environment.assets[{i}]{e}" for e in asset_type_errors(a))
+                asset_names = {a.get("name") for a in assets if isinstance(a, dict)}
+                without_ssh = {
+                    a.get("name") for a in assets
+                    if isinstance(a, dict) and a.get("type") == "vm" and "ssh" not in (a.get("protocols") or [])
+                }
+                if "finalCheck" in doc:
+                    errors.extend(final_check_errors(doc["finalCheck"], asset_names, without_ssh))
                 if isinstance(content, list):
                     try:
                         exercises = extract_exercises(content)
-                        asset_names = {a.get("name") for a in assets if isinstance(a, dict)}
                         errors.extend(validate_exercise_assets(exercises, asset_names))
-                        without_ssh = {
-                            a.get("name") for a in assets
-                            if isinstance(a, dict) and a.get("type") == "vm" and "ssh" not in (a.get("protocols") or [])
-                        }
                         errors.extend(exercise_type_errors(exercises, without_ssh))
                     except ValueError as e:
                         errors.append(f"exercise parse error: {e}")
@@ -226,6 +229,7 @@ def upsert_lab(token, path: Path):
         "content": rewritten_content,
         "environment": doc.get("environment", {}),
         "exercises": exercises,
+        **final_check_fields(doc.get("finalCheck")),
         "type": "lab",
         "parent": parent,
         "slug": slug,
