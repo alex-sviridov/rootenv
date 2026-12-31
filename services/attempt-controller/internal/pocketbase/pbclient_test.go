@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 )
 
@@ -113,6 +115,40 @@ func TestListActiveAttempts(t *testing.T) {
 	}
 	if attempts[0].ID != "a1" || attempts[1].ID != "a2" {
 		t.Errorf("attempts = %+v", attempts)
+	}
+}
+
+func TestListActiveAttemptsReadsAllPages(t *testing.T) {
+	const total = attemptsPerPage + 1
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/collections/users/auth-with-password", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"token": "tok123"})
+	})
+	mux.HandleFunc("/api/collections/attempts/records", func(w http.ResponseWriter, r *http.Request) {
+		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+		perPage, _ := strconv.Atoi(r.URL.Query().Get("perPage"))
+		items := []AttemptRecord{}
+		for i := (page - 1) * perPage; i < min(page*perPage, total); i++ {
+			items = append(items, AttemptRecord{ID: fmt.Sprintf("a%d", i)})
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"items": items})
+	})
+	ts := httptest.NewServer(mux)
+	defer ts.Close()
+
+	c, err := NewClient(ts.URL, "svc@x.local", "pass", true)
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	attempts, err := c.ListActiveAttempts(context.Background())
+	if err != nil {
+		t.Fatalf("ListActiveAttempts: %v", err)
+	}
+	if len(attempts) != total {
+		t.Fatalf("len(attempts) = %d, want %d", len(attempts), total)
+	}
+	if last := attempts[total-1].ID; last != fmt.Sprintf("a%d", total-1) {
+		t.Errorf("last attempt = %s", last)
 	}
 }
 
