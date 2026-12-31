@@ -92,6 +92,7 @@ More in [docs/architecture.md](docs/architecture.md); the reasons behind the mai
 |---|---|
 | `make e2e` | The whole site in a real browser; needs a running `make dev` and Node.js. `make e2e VM=1` includes a lab with virtual machines |
 | `make labs-test` | Labs and their machine images |
+| `make backend-test` | What users may do with attempts, against a real PocketBase |
 
 Each service has its own unit tests in its folder.
 
