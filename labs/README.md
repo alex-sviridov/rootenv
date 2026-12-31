@@ -39,6 +39,8 @@ content:                                # required, non-empty list; order = side
     content: |                          # required — markdown body, may include ```exercise blocks (see below)
       Markdown body.
 
+finalCheck:                             # optional, see "Final check" below
+
 environment:
   duration: 90                          # minutes; how long an attempt's VMs live before auto-decommission
   assets:                               # required, non-empty list
@@ -55,7 +57,7 @@ environment:
 ```
 
 Rules:
-- `meta` and `content` are shown to users; `environment` is never exposed to the frontend (see `labs_userview` in the backend).
+- `meta`, `content` and `finalCheck.content` are shown to users; `environment` is never exposed to the frontend (see `labs_userview` in the backend).
 - Task order in `content` is the sidebar order.
 - Each entry in `environment.assets` becomes one `servers` record per attempt; the asset's `name` is what the frontend/relay uses to address that server (e.g. in `/relay/exec/<attemptID>/<assetName>/`).
 - `setup` is a shell script executed once, as root, right after the asset's container starts — use it for anything that needs to exist before the student's first command (users, keys, seeded files). It runs with `sh -e`: any failed command stops the asset, and `kubectl logs` shows which one. The terminal opens as root, so the student's own files belong in `/root`.
@@ -130,6 +132,35 @@ template:
 A task may have zero, one, or several exercise blocks. `labs-sync.py` numbers each one `"<task#>.<exercise#>"` (1-indexed, exercise number resets per task), validates any `asset` reference against `environment.assets`, and — only at sync time, for storage — rewrites each block down to just `id` and `description` before it reaches PocketBase, so `type`/`asset`/`path`/`template` never reach the frontend.
 
 See [`docs/lab-grade.md`](../docs/lab-grade.md) for how exercises get graded end to end, from sync through to the live regex matching against a student's terminal.
+
+## Final check
+
+Exercises pass while the student works, and stay passed. A final check looks at the servers once, at the end, and tells whether everything works together. It is the last item in the list of tasks:
+
+```yaml
+finalCheck:
+  content: |                            # optional — markdown shown above the button
+    Before you finish, reboot **server-0** and see that the site still works.
+  checks:                               # required, non-empty list
+    - description: The site is served from /srv/web     # required, plain text
+      scripts:                          # required, non-empty list; all must succeed
+        - asset: server-0
+          script: findmnt -M /srv/web && systemctl is-active httpd
+        - asset: client
+          script: curl -fs http://server-0/
+```
+
+The student presses "Finish and check" and confirms. All terminals of the lab are closed and cannot be opened again, then every check becomes "Passed", "Failed" or "The server does not respond". There is no way back into the lab: to try again, the student starts a new one. The servers stay until "Decommission" or the end of `duration`.
+
+- Before the button is pressed, the student sees `content` but not the descriptions: they may be hints. Say in `content` what the student needs to know.
+- Scripts run like those of `check` exercises: with `sh`, in a container as the user of the image, in a virtual machine as root, which must offer `ssh`. They have 30 seconds each.
+- Only the exit code of the whole script counts. Join conditions with `&&`: in a script of several lines the result of all but the last command is lost.
+- A server that is rebooting gets up to five minutes to come back, then its checks become "The server does not respond".
+- What the student started in the background keeps running. A script that needs a service to survive a reboot can check `systemctl is-enabled`, or `content` can ask for a reboot.
+- A student who is root can fake any result, so this is a tool for learning and not an exam.
+- The key is spelled `finalCheck`. A misspelled key at the top level is ignored without an error.
+
+In a walkthrough, `lab.final_check()` returns the descriptions of the checks that failed, see `labs/tests/ex200/test_rhcsa1.py`. A final check that passes without any work fails the tests.
 
 ## Testing labs
 

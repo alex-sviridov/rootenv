@@ -13,3 +13,10 @@ ALL = sorted(str(p.relative_to(DEFINITIONS).with_suffix(""))
 def test_lab_starts(lab):
     stopped = [name for name, server in lab.servers.items() if not server.running()]
     assert not stopped
+
+
+@pytest.mark.parametrize("lab", ALL, indirect=True)
+def test_final_check_needs_work(lab):
+    if not lab.final_checks:
+        pytest.skip("no final check")
+    assert lab.final_check()

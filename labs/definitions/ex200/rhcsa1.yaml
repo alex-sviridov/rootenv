@@ -135,6 +135,27 @@ content:
       [ "$(stat -c %a /tmp/umasktest)" = 640 ]
       ```
 
+finalCheck:
+  content: |
+    The last commands may have undone earlier ones. Before you finish, look at all your files again:
+
+    ```bash
+    ls -ld /tmp/labfile /tmp/shared /tmp/umasktest
+    ```
+  checks:
+    - description: /tmp/labfile belongs to bob:wheel and has mode 750
+      scripts:
+        - asset: server-0
+          script: '[ "$(stat -c %U:%G:%a /tmp/labfile)" = bob:wheel:750 ]'
+    - description: /tmp/shared is a directory with mode 1775
+      scripts:
+        - asset: server-0
+          script: '[ "$(stat -c %F:%a /tmp/shared)" = directory:1775 ]'
+    - description: /tmp/umasktest has mode 640
+      scripts:
+        - asset: server-0
+          script: '[ "$(stat -c %a /tmp/umasktest)" = 640 ]'
+
 environment:
   duration: 90
   assets:

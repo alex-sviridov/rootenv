@@ -59,6 +59,7 @@ class Lab:
         definition = yaml.safe_load(path.read_text())
         self.assets = definition["environment"]["assets"]
         self.exercises = extract_exercises(definition["content"])
+        self.final_checks = definition.get("finalCheck", {}).get("checks", [])
         self.passed = set()
         self.stamps = {}
         self.servers = {}
@@ -106,6 +107,12 @@ class Lab:
             print(f"[check {exercise['id']}] exit {done.rc}", done.stdout, done.stderr)
             if done.rc == 0:
                 self.passed.add(exercise["id"])
+
+    def final_check(self):
+        """Runs the final check like relay-grader does. Returns the descriptions of the checks that failed."""
+        return [check["description"] for check in self.final_checks if not all(
+            self.servers[s["asset"]].host.run("timeout 30 sh -c %s", s["script"]).rc == 0
+            for s in check["scripts"])]
 
     @contextmanager
     def task(self, number):
