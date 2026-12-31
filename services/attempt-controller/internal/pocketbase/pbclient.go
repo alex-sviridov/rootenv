@@ -10,6 +10,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -74,6 +75,9 @@ func (r AttemptRecord) ToAttempt() (downstream.Attempt, error) {
 		Exercises:    exercises,
 	}, nil
 }
+
+// attemptsPerPage is set because PocketBase returns only 30 records by default.
+const attemptsPerPage = 200
 
 func NewClient(baseURL, email, password string, tlsVerify bool) (*Client, error) {
 	transport := &http.Transport{}
@@ -153,24 +157,33 @@ func (c *Client) get(ctx context.Context, path string, out any) error {
 }
 
 func (c *Client) ListActiveAttempts(ctx context.Context) ([]downstream.Attempt, error) {
-	var result struct {
-		Items []AttemptRecord `json:"items"`
+	query := url.Values{
+		"filter":  {"(current_state!=desired_state)"},
+		"expand":  {"lab"},
+		"sort":    {"id"}, // keeps the pages apart
+		"perPage": {strconv.Itoa(attemptsPerPage)},
 	}
-	filter := url.QueryEscape("(current_state!=desired_state)")
-	expand := url.QueryEscape("lab")
-	if err := c.get(ctx, "/api/collections/attempts/records?filter="+filter+"&expand="+expand, &result); err != nil {
-		return nil, err
-	}
-	attempts := make([]downstream.Attempt, 0, len(result.Items))
-	for _, rec := range result.Items {
-		a, err := rec.ToAttempt()
-		if err != nil {
-			log.Printf("resync: skipping attempt %s: %v", rec.ID, err)
-			continue
+	var attempts []downstream.Attempt
+	for page := 1; ; page++ {
+		query.Set("page", strconv.Itoa(page))
+		var result struct {
+			Items []AttemptRecord `json:"items"`
 		}
-		attempts = append(attempts, a)
+		if err := c.get(ctx, "/api/collections/attempts/records?"+query.Encode(), &result); err != nil {
+			return nil, err
+		}
+		for _, rec := range result.Items {
+			a, err := rec.ToAttempt()
+			if err != nil {
+				log.Printf("resync: skipping attempt %s: %v", rec.ID, err)
+				continue
+			}
+			attempts = append(attempts, a)
+		}
+		if len(result.Items) < attemptsPerPage {
+			return attempts, nil
+		}
 	}
-	return attempts, nil
 }
 
 // GetAttempt fetches a single attempt record with its lab expanded.
