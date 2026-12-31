@@ -56,6 +56,7 @@ const (
 // Asset is a single server of the lab environment: a container or a virtual machine.
 // +kubebuilder:validation:XValidation:rule="!has(self.protocols) || self.protocols.all(p, (p in ['console', 'ssh']) == (self.type == 'vm'))",message="a vm has only the protocols console and ssh, and a container has neither"
 // +kubebuilder:validation:XValidation:rule="!has(self.user) || self.type == 'vm'",message="only a vm has a user"
+// +kubebuilder:validation:XValidation:rule="!has(self.extraDisks) || self.type == 'vm'",message="only a vm has extra disks"
 type Asset struct {
 	// Name is a unique identifier for this asset within the lab environment. It is also the
 	// hostname under which the other assets of the environment reach it.
@@ -78,6 +79,10 @@ type Asset struct {
 	// Disk is the ephemeral-storage limit for this asset (protects the host from disk exhaustion), e.g. "2Gi".
 	// +kubebuilder:default="1Gi"
 	Disk string `json:"disk,omitempty"`
+	// ExtraDisks are the sizes of additional empty disks of a vm, e.g. ["2Gi", "2Gi"]. The guest sees
+	// them as /dev/vdb, /dev/vdc and so on. They add to the ephemeral-storage limit.
+	// +kubebuilder:validation:MaxItems=4
+	ExtraDisks []string `json:"extraDisks,omitempty"`
 	// Protocols is a list of protocols that should be enabled for this asset, e.g. ["exec", "http"].
 	// +kubebuilder:validation:MaxItems=5
 	// +kubebuilder:validation:items:Enum=exec;http;console;ssh

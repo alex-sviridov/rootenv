@@ -313,6 +313,24 @@ func TestToLabEnvironmentNilProtocolsBecomesEmptySlice(t *testing.T) {
 	}
 }
 
+func TestToLabEnvironmentExtraDisks(t *testing.T) {
+	r, _, _ := newReconcilerWithFake()
+	obj := r.toLabEnvironment(Attempt{
+		ID: "a1",
+		Environment: EnvironmentSpec{
+			Assets: []Asset{{Name: "server-0", ExtraDisks: []string{"2Gi", "1Gi"}}, {Name: "client"}},
+		},
+	})
+	assets := obj.Object["spec"].(map[string]any)["assets"].([]any)
+	disks, _ := assets[0].(map[string]any)["extraDisks"].([]string)
+	if len(disks) != 2 || disks[0] != "2Gi" || disks[1] != "1Gi" {
+		t.Errorf("extraDisks = %v", disks)
+	}
+	if _, found := assets[1].(map[string]any)["extraDisks"]; found {
+		t.Error("extraDisks must be left out when there are none")
+	}
+}
+
 func TestReconcileAttemptDecommissionedDoesNotPatchPocketBaseOnSuccess(t *testing.T) {
 	r, dyn, pb := newReconcilerWithFake()
 

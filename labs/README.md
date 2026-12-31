@@ -71,6 +71,7 @@ Use `type: vm` when a lab needs a real system: systemd, SELinux, firewalld, LVM,
       cpu: "1"                          # the machine sees it rounded up to whole cores
       memory: 1536Mi                    # memory of the machine; it needs about 1 GB to boot
       disk: 5Gi                         # how much it may write; the size it sees comes from the image
+      extraDisks: [2Gi, 2Gi]            # optional, up to 4 empty disks: /dev/vdb, /dev/vdc, ...
       user: student                     # optional, root by default; who the terminals log in as
       protocols:
         - ssh
@@ -82,6 +83,8 @@ Use `type: vm` when a lab needs a real system: systemd, SELinux, firewalld, LVM,
 - A student who is root can read `setup` inside the machine. Do not put answers there.
 - `ssh` is a normal terminal: it fills the window, and every click opens another one. It waits until the machine is ready, also after a reboot. It needs a running sshd and port 22, so always offer `console` too.
 - `console` is a serial line: 80×24, one window per machine. The page calls it `tty`.
+- `extraDisks` come without partitions or file systems and keep their content after a reboot. Their full size counts towards `labs.quota`, so keep them small: 1–2 GiB is enough for LVM. The small read-only disk after them belongs to cloud-init.
+- A mistake in `/etc/fstab` can keep the machine from booting, and the student has to start again. Ask for `findmnt --verify` and `mount -a` before a reboot.
 - One lab may use 2 CPUs and 4 GiB of memory in total by default (`labs.maxCPU`, `labs.maxMemory` of the chart).
 - `make labs-test` skips labs with virtual machines, because it runs in Docker. Start them with `make dev VM=1`.
 

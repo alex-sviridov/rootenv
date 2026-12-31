@@ -61,6 +61,8 @@ def validate_folder(path: Path) -> bool:
 
 VM_PROTOCOLS = ("console", "ssh")
 _USER_RE = re.compile(r'[a-z_][-a-z0-9_]{0,31}')
+MAX_EXTRA_DISKS = 4
+_DISK_SIZE_RE = re.compile(r'[1-9][0-9]*[MG]i')
 
 
 def asset_type_errors(asset: dict) -> list[str]:
@@ -80,6 +82,17 @@ def asset_type_errors(asset: dict) -> list[str]:
             errors.append(".user works only for a vm")
         elif not _USER_RE.fullmatch(str(asset["user"])):
             errors.append(f".user '{asset['user']}' is not a valid user name")
+    if "extraDisks" in asset:
+        disks = asset["extraDisks"]
+        if kind != "vm":
+            errors.append(".extraDisks works only for a vm")
+        elif not isinstance(disks, list) or not 1 <= len(disks) <= MAX_EXTRA_DISKS:
+            errors.append(f".extraDisks must be a list of 1 to {MAX_EXTRA_DISKS} sizes")
+        else:
+            errors.extend(
+                f".extraDisks: '{size}' is not a size like 512Mi or 2Gi"
+                for size in disks if not _DISK_SIZE_RE.fullmatch(str(size))
+            )
     return errors
 
 
