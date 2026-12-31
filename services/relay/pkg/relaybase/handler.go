@@ -31,11 +31,18 @@ var (
 // ValidAttemptID reports whether id is safe to use in names and paths.
 func ValidAttemptID(id string) bool { return attemptIDPattern.MatchString(id) }
 
+// StatusFinished is the close code that tells the browser that the user has finished the lab.
+const StatusFinished websocket.StatusCode = 4001
+
+// ErrFinished ends a session with StatusFinished.
+var ErrFinished = errors.New("the lab is finished")
+
 // Session identifies an authorized connection.
 type Session struct {
 	UserID    string
 	AttemptID string
 	Asset     string // empty for routes without an {asset} segment
+	Finished  bool   // the user had finished the lab before connecting
 }
 
 // Backend does the relay-specific work for an authorized connection. Serve must
@@ -46,7 +53,7 @@ type Backend interface {
 
 // Authorizer returns the user behind the token if they own the attempt.
 type Authorizer interface {
-	Authorize(ctx context.Context, token, attemptID string) (userID string, err error)
+	Authorize(ctx context.Context, token, attemptID string) (pbclient.Access, error)
 }
 
 // Handler authorizes a request before upgrading it to a WebSocket, then hands
@@ -79,12 +86,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userID, status := h.authorize(r, s.AttemptID, log)
+	access, status := h.authorize(r, s.AttemptID, log)
 	if status != http.StatusOK {
 		http.Error(w, http.StatusText(status), status)
 		return
 	}
-	s.UserID = userID
+	s.UserID, s.Finished = access.UserID, access.Finished
 	log = log.With("user_id", s.UserID)
 
 	if !h.Limiter.Acquire(s.UserID) {
@@ -109,6 +116,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	err = h.Backend.Serve(ctx, conn, s)
 	log.Info("ws disconnected")
 
+	if errors.Is(err, ErrFinished) {
+		_ = conn.Close(StatusFinished, err.Error())
+		return
+	}
 	if err != nil && !errors.Is(err, context.Canceled) {
 		log.Error("session failed", "err", err)
 		_ = conn.Close(websocket.StatusInternalError, "session failed")
@@ -117,25 +128,25 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_ = conn.Close(websocket.StatusNormalClosure, "")
 }
 
-// authorize returns the user ID, or the HTTP status to refuse the request with.
-func (h *Handler) authorize(r *http.Request, attemptID string, log *slog.Logger) (string, int) {
+// authorize returns the user's access, or the HTTP status to refuse the request with.
+func (h *Handler) authorize(r *http.Request, attemptID string, log *slog.Logger) (pbclient.Access, int) {
 	cookie, err := r.Cookie(authCookie)
 	if err != nil {
-		return "", http.StatusUnauthorized
+		return pbclient.Access{}, http.StatusUnauthorized
 	}
-	userID, err := h.Authorizer.Authorize(r.Context(), cookie.Value, attemptID)
+	access, err := h.Authorizer.Authorize(r.Context(), cookie.Value, attemptID)
 	switch {
 	case err == nil:
-		return userID, http.StatusOK
+		return access, http.StatusOK
 	case errors.Is(err, pbclient.ErrUnauthorized):
 		log.Warn("access denied", "err", err)
-		return "", http.StatusUnauthorized
+		return access, http.StatusUnauthorized
 	case errors.Is(err, pbclient.ErrForbidden):
 		log.Warn("access denied", "err", err)
-		return "", http.StatusForbidden
+		return access, http.StatusForbidden
 	default:
 		log.Error("access check failed", "err", err)
-		return "", http.StatusBadGateway
+		return access, http.StatusBadGateway
 	}
 }
 

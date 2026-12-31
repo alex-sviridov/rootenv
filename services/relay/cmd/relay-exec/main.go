@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/alexsviridov/linuxlab/relay/exec"
+	"github.com/alexsviridov/linuxlab/relay/pkg/finishedlabs"
 	"github.com/alexsviridov/linuxlab/relay/pkg/relaybase"
 )
 
@@ -41,11 +42,19 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	watcher, err := finishedlabs.New(cfg.LabsNamespace)
+	if err != nil {
+		return err
+	}
+	sessions := exec.NewSessions(watcher.Finished)
+	// Not stopped on SIGTERM: terminals may stay open long after it.
+	go watcher.Run(context.Background(), sessions.Close)
 	newHandler := func(execer exec.Execer) *relaybase.Handler {
 		return relaybase.NewHandler(cfg, &exec.Backend{
 			Namespace:  cfg.LabsNamespace,
 			Execer:     execer,
 			GraderAddr: os.Getenv("RELAY_GRADER_ADDR"),
+			Sessions:   sessions,
 		})
 	}
 
@@ -79,6 +88,7 @@ func serveChecks(ctx context.Context, checks *exec.Checks) error {
 	}
 	mux := http.NewServeMux()
 	mux.Handle("GET /checks/{attempt}/{asset}", checks)
+	mux.Handle("POST /final/{attempt}/{check}/{script}", &exec.FinalScripts{Checks: *checks})
 	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {

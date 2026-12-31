@@ -44,11 +44,24 @@ Connects to the serial console of the KubeVirt virtual machine `a-<attempt>-<ass
 
 Logs in to the virtual machine over SSH, as the user from the attempt's `LabEnvironment`. The protocol is the same as for `exec`. While the machine does not accept logins, the relay says so in the terminal, drops input and tries again for up to 15 minutes, as long as the lab exists. See [ADR 0004](../../docs/adr/0004-ssh-to-virtual-machines.md).
 
+**Finished labs.** When the user finishes a lab, its terminals close with code 4001, also those of other browsers and replicas, and a new one gets this code at once. PocketBase tells about new connections, and a watch on `LabEnvironment` objects about open ones. See [ADR 0007](../../docs/adr/0007-final-check.md).
+
 Output is also copied to relay-grader when `RELAY_GRADER_ADDR` is set. Copying never slows a terminal down: if relay-grader is slow or down, the copy is dropped.
 
 **Port 8081:** `GET /checks/<attempt>/<asset>`
 
 Runs the `check` exercises of a server and answers with the ID of each one that passes, one per line, until the client disconnects. The scripts come from the attempt's `LabEnvironment`. **This port has no authentication. A NetworkPolicy must allow only relay-grader to reach it.** See [ADR 0005](../../docs/adr/0005-exercises-that-check-the-server.md).
+
+**Port 8081:** `POST /final/<attempt>/<check>/<script>`
+
+Runs one script of the final check, the one with this index (from 0), and waits for its end. It refuses labs that are not finished.
+
+| Status | Meaning |
+|---|---|
+| 200 | `{"passed": true}` or `{"passed": false}`, taken from the exit status |
+| 404, 409, 501 | no such script, the lab is not finished, or virtual machines are not enabled |
+| 410 | the server has stopped, there will be no result |
+| 502, 503, 504 | no result yet: try again |
 
 ## relay-grader
 
@@ -82,7 +95,7 @@ relay-exec sends output to a second port, one TCP connection per terminal: a JSO
 
 In the labs namespace only:
 
-- relay-exec: `create` on `pods/exec`, `get` on `labenvironments`, and `get` on `virtualmachineinstances/console` if virtual machines are enabled
+- relay-exec: `create` on `pods/exec`, `get`, `list` and `watch` on `labenvironments`, and `get` on `virtualmachineinstances/console` if virtual machines are enabled
 - relay-grader: `get` on `labenvironments`, `patch` on `labenvironments/status`
 
 ## Structure
@@ -91,6 +104,7 @@ In the labs namespace only:
 cmd/            entry points of both services
 exec/           shell in a pod, console and SSH of a virtual machine, checks, and the copy of output to relay-grader
 grader/         task loading, matching and saving
+pkg/finishedlabs/ watch for labs that their users have finished
 pkg/pbclient/   access check against PocketBase
 pkg/relaybase/  connection handling, configuration, graceful shutdown
 ```

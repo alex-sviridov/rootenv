@@ -3,6 +3,7 @@ package exec
 import (
 	"context"
 	"encoding/binary"
+	"errors"
 	"io"
 
 	"github.com/alexsviridov/linuxlab/relay/pkg/relaybase"
@@ -34,14 +35,23 @@ type Backend struct {
 	Namespace  string
 	Execer     Execer
 	GraderAddr string // empty disables forwarding output to relay-grader
+	Sessions   *Sessions
 }
 
 // Serve proxies WebSocket ↔ Execer for the session's asset.
 func (b *Backend) Serve(ctx context.Context, conn *websocket.Conn, s relaybase.Session) error {
+	if s.Finished {
+		return relaybase.ErrFinished
+	}
 	// Only the Execer gets this context. Cancelling a read or a write of conn drops the
 	// connection, and the browser would not learn why the session ended.
 	execCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	if b.Sessions != nil {
+		var end func()
+		execCtx, end = b.Sessions.start(execCtx, s.AttemptID)
+		defer end()
+	}
 
 	forwarder := NewForwarder(b.GraderAddr, s.AttemptID, s.Asset)
 	defer forwarder.Close()
@@ -108,5 +118,8 @@ func (b *Backend) Serve(ctx context.Context, conn *websocket.Conn, s relaybase.S
 
 	err := <-execDone
 	<-stdoutDone
+	if errors.Is(context.Cause(execCtx), relaybase.ErrFinished) {
+		return relaybase.ErrFinished
+	}
 	return err
 }

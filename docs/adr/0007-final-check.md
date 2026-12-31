@@ -46,7 +46,7 @@ relay-grader runs the check because there is only one, and it already writes to 
 - A user may change `desired_state` only from `provisioned` to `finished`, and from either to `decommissioned`. Finishing needs a running lab and `final_check` in state `open`.
 - `spec.finished` cannot go back to false; the CRD enforces it.
 - relay-exec refuses a new terminal when PocketBase says that the attempt is finished. It closes open ones when its watch reports `spec.finished`. A new session is registered first and compared with the watch afterwards, so none slips through in between.
-- relay-exec takes the scripts from the `LabEnvironment` and runs them only when `spec.finished` is set. relay-grader names only the attempt and the server.
+- relay-exec takes the scripts from the `LabEnvironment` and runs them only when `spec.finished` is set. relay-grader names only the attempt and the script.
 - The result of a script is its exit status, reported by Kubernetes or SSH. Its output is discarded, because the student may be root and print anything.
 
 ### Failures
@@ -68,7 +68,7 @@ relay-grader runs the check because there is only one, and it already writes to 
 
 ## Consequences
 
-- relay-exec and relay-grader need `list` and `watch` on `labenvironments`.
+- relay-exec and relay-grader need `list` and `watch` on `labenvironments`. They ask only for finished ones, which needs the new CRD: apply it before updating the services.
 - relay-grader waits three seconds before the check. This is not a guarantee: a relay-exec that has lost its watch closes terminals later.
 - Processes that the student left in the background keep running during the check.
 - A student who is root can fake the result, for example by replacing `findmnt`, and a background process can read the scripts. The result is feedback for the student, not proof for a certificate. An ordinary user of a virtual machine without sudo cannot do that.

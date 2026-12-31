@@ -248,6 +248,13 @@ var _ = Describe("LabEnvironment operator", Ordered, func() {
 			Expect(patchSpec(patch)).To(MatchError(ContainSubstring("a finished lab cannot be continued")))
 		}
 
+		By("finding finished labs the way the relays do")
+		Expect(k8sClient.Create(ctx, newEnv("final2", asset("one")))).To(Succeed())
+		var finished labv1alpha1.LabEnvironmentList
+		Expect(k8sClient.List(ctx, &finished, client.MatchingFields{"spec.finished": "true"})).To(Succeed())
+		Expect(finished.Items).To(HaveLen(1))
+		Expect(finished.Items[0].Name).To(Equal("final1"))
+
 		By("writing the result the way relay-grader does")
 		result := `{"status":{"finalCheck":{"state":"finished","startedAt":"2026-12-31T12:00:00Z",
 			"checks":[{"id":"1","description":"d","state":"passed"}]}}}`
