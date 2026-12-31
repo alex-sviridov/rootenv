@@ -46,15 +46,15 @@ test('a lab with two virtual machines', async ({ page }) => {
   const openTask = (title) => page.getByRole('button', { name: title }).click()
   const passed = page.locator('.exercise-card.passed')
 
-  await run(page, 'systemctl enable --now nfs-server; rpcinfo -p')
+  await run(page, 'systemctl enable --now nfs-server')
   await expect(passed).toHaveCount(1, { timeout: 60_000 })
 
   await openTask('Inspect and Fix Exports')
-  await run(page, "mkdir -p /srv/nfs; echo '/srv/nfs server-1(rw,sync,no_root_squash)' > /etc/exports; exportfs -ra; exportfs -v")
+  await run(page, "mkdir -p /srv/nfs; echo '/srv/nfs server-1(rw,sync,no_root_squash)' > /etc/exports; exportfs -ra")
   await expect(passed).toHaveCount(1, { timeout: 60_000 })
 
   await openTask('Check Firewall Rules')
-  await run(page, 'for s in nfs rpc-bind mountd; do firewall-cmd --permanent --add-service=$s; done; firewall-cmd --reload; firewall-cmd --list-services')
+  await run(page, 'for s in nfs rpc-bind mountd; do firewall-cmd --permanent --add-service=$s; done; firewall-cmd --reload')
   await expect(passed).toHaveCount(1, { timeout: 60_000 })
 
   await openTask('Mount and Diagnose from Client')
@@ -71,7 +71,7 @@ test('a lab with two virtual machines', async ({ page }) => {
     await expect(page.getByRole('button', { name: 'exec', exact: true })).toHaveCount(0)
   })
 
-  await run(page, 'mkdir -p /mnt/nfs; showmount -e server-0; mount -t nfs server-0:/srv/nfs /mnt/nfs; mount | grep nfs')
+  await run(page, 'mkdir -p /mnt/nfs; mount -t nfs server-0:/srv/nfs /mnt/nfs')
   await expect(passed).toHaveCount(1, { timeout: 60_000 })
 })
 
@@ -87,23 +87,23 @@ test('a lab about systemd services', async ({ page }) => {
   await run(page, 'systemctl start report; systemctl status --no-pager report-data')
   await expect(passed).toHaveCount(1, { timeout: 60_000 })
   await run(page, "mkdir /etc/systemd/system/report-data.service.d; printf '[Service]\\nExecStart=\\nExecStart=/usr/local/bin/report-prepare\\n' > /etc/systemd/system/report-data.service.d/fix.conf")
-  await run(page, 'systemctl daemon-reload; systemctl start report-data; systemctl status --no-pager report-data')
+  await run(page, 'systemctl daemon-reload; systemctl start report-data')
   await expect(passed).toHaveCount(2, { timeout: 60_000 })
 
   await openTask('A Failure Before the Program Starts')
   await run(page, 'systemctl start report; sleep 2; systemctl status --no-pager report')
   await expect(passed).toHaveCount(1, { timeout: 60_000 })
-  await run(page, 'useradd -r -s /sbin/nologin report; id report')
+  await run(page, 'useradd -r -s /sbin/nologin report')
   await expect(passed).toHaveCount(2, { timeout: 60_000 })
 
   await openTask('A Failure Inside the Program')
   await run(page, 'systemctl restart report; sleep 5; journalctl --no-pager -u report -n 5')
   await expect(passed).toHaveCount(1, { timeout: 60_000 })
-  await run(page, 'systemctl disable --now old-portal; systemctl restart report; sleep 5; curl -s localhost:8080')
+  await run(page, 'systemctl disable --now old-portal; systemctl restart report')
   await expect(passed).toHaveCount(2, { timeout: 60_000 })
 
   await openTask('Survive a Reboot')
-  await run(page, 'systemctl enable report; clear; systemctl is-enabled report old-portal')
+  await run(page, 'systemctl enable report')
   await expect(passed).toHaveCount(1, { timeout: 60_000 })
 })
 
@@ -164,8 +164,11 @@ const userLab = {
   type: 'lab',
   parent: 'ex342',
   slug: 'e2euser',
-  content: [{ title: 'Task', content: 'None' }],
-  exercises: [],
+  content: [{ title: 'Task', content: '```exercise\nid: 1.1\ndescription: Create ~/done\n```' }],
+  exercises: [{
+    id: '1.1', type: 'check', asset: 'server-0', path: '/home/student/done',
+    template: '[ "$(id -un):$(stat -c %U /home/student/done)" = root:student ]',
+  }],
   environment: {
     duration: 30,
     assets: [
@@ -202,6 +205,13 @@ test('an ordinary user over SSH', async ({ page, request }) => {
   await expect(terminal(page)).toContainText('[student@server-0 ~]$', { timeout: 10 * 60_000 })
   await run(page, 'clear; cat /var/lib/rootenv/setup.sh; sudo id -un')
   await expect(terminal(page)).toContainText(/Permission denied\s*root/)
+
+  await test.step('a check runs as root', async () => {
+    const passed = page.locator('.exercise-card.passed')
+    await expect(passed).toHaveCount(0)
+    await run(page, 'touch ~/done')
+    await expect(passed).toHaveCount(1, { timeout: 30_000 })
+  })
 
   await test.step('the console belongs to the same user', async () => {
     await consoleButton(page, 0).click()

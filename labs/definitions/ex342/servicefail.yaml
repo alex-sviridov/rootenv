@@ -55,10 +55,10 @@ content:
 
       ```exercise
       description: The dependency is active
-      type: term
+      type: check
       asset: server-0
       template:
-      Active: active \(exited\)
+      systemctl is-active report-data
       ```
 
   - title: A Failure Before the Program Starts
@@ -94,11 +94,12 @@ content:
       ```
 
       ```exercise
-      description: The service account exists
-      type: term
+      description: The service account is a system account
+      type: check
       asset: server-0
+      path: /etc/passwd
       template:
-      uid=\d+\(report\)
+      [ "$(id -u report)" -lt 1000 ]
       ```
 
   - title: A Failure Inside the Program
@@ -133,10 +134,10 @@ content:
 
       ```exercise
       description: The report service answers on port 8080
-      type: term
+      type: check
       asset: server-0
       template:
-      report service is healthy
+      systemctl is-active report && curl -s localhost:8080 | grep 'report service is healthy'
       ```
 
   - title: Survive a Reboot
@@ -151,10 +152,11 @@ content:
 
       ```exercise
       description: At boot report starts and the obsolete service does not
-      type: term
+      type: check
       asset: server-0
+      path: /etc/systemd/system/multi-user.target.wants
       template:
-      (?m)^\s*enabled\s+disabled\s*$
+      systemctl is-enabled report && ! systemctl is-enabled old-portal
       ```
 
       To be sure, run `reboot`, wait for the prompt and repeat the `curl` command.
