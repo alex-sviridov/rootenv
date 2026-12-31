@@ -107,6 +107,41 @@ test('a lab about systemd services', async ({ page }) => {
   await expect(passed).toHaveCount(1, { timeout: 60_000 })
 })
 
+test('a lab about logical volumes on extra disks', async ({ page }) => {
+  test.setTimeout(20 * 60_000)
+  await startLab(page, '/labs/ex200/lvm1')
+  await sshButton(page).click({ timeout: 5 * 60_000 })
+  await expect(terminal(page)).toContainText('[root@server-0 ~]#', { timeout: 10 * 60_000 })
+
+  const openTask = (title) => page.getByRole('button', { name: title }).click()
+  const passed = page.locator('.exercise-card.passed')
+
+  await run(page, 'lsblk -dn -o NAME,SIZE,SERIAL')
+  await expect(terminal(page)).toContainText(/vdb\s+2G extra-1\s*vdc\s+2G extra-2/)
+  await expect(passed).toHaveCount(0)
+  await run(page, 'pvcreate /dev/vdb')
+  await expect(passed).toHaveCount(1, { timeout: 60_000 })
+
+  await openTask('Create a Volume Group and a Logical Volume')
+  await run(page, 'vgcreate vg_data /dev/vdb; lvcreate -n lv_web -L 1G vg_data')
+  await expect(passed).toHaveCount(2, { timeout: 60_000 })
+
+  await openTask('Mount It at Boot')
+  await run(page, 'mkfs.xfs /dev/vg_data/lv_web; mkdir /srv/web')
+  await run(page, 'echo "UUID=$(blkid -s UUID -o value /dev/vg_data/lv_web) /srv/web xfs defaults 0 0" >> /etc/fstab')
+  await run(page, 'systemctl daemon-reload; mount -a')
+  await expect(passed).toHaveCount(2, { timeout: 60_000 })
+
+  await openTask('Grow the Volume')
+  await run(page, 'pvcreate /dev/vdc; vgextend vg_data /dev/vdc; lvextend -r -L 3G vg_data/lv_web')
+  await expect(passed).toHaveCount(2, { timeout: 60_000 })
+
+  await openTask('Survive a Reboot')
+  await expect(passed).toHaveCount(0)
+  await run(page, 'reboot')
+  await expect(passed).toHaveCount(1, { timeout: 10 * 60_000 })
+})
+
 test('a machine over SSH', async ({ page }) => {
   test.setTimeout(20 * 60_000)
   await startLab(page, '/labs/ex342/servicefail')

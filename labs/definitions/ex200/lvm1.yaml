@@ -1,0 +1,167 @@
+meta:
+  title: Logical Volumes
+  description: Turn empty disks into a logical volume, mount it at boot and make it larger while it is in use.
+
+content:
+  - title: Prepare a Physical Volume
+    content: |
+      **server-0** has two empty disks for the data of a web site. List all block devices and find them:
+
+      ```bash
+      lsblk
+      ```
+
+      `vda` holds the system. The tiny read-only disk at the end belongs to the lab environment.
+
+      LVM puts a layer between disks and file systems, so that a file system can grow beyond one disk:
+
+      | Layer | Meaning | Commands |
+      |-------|---------|----------|
+      | Physical volume (PV) | A disk or partition that LVM may use | `pvcreate`, `pvs` |
+      | Volume group (VG) | The space of one or more PVs together | `vgcreate`, `vgs` |
+      | Logical volume (LV) | A part of a VG, used like a disk | `lvcreate`, `lvs` |
+
+      **Task:** Make `/dev/vdb` a physical volume and check it with `pvs`. Leave `/dev/vdc` for later.
+
+      ```exercise
+      description: /dev/vdb is a physical volume
+      type: check
+      asset: server-0
+      template:
+      pvs /dev/vdb
+      ```
+
+  - title: Create a Volume Group and a Logical Volume
+    content: |
+      A volume group takes its name first and then its disks. A logical volume takes a name, a size and the group:
+
+      ```bash
+      vgcreate GROUP DISK
+      lvcreate -n NAME -L SIZE GROUP
+      ```
+
+      `-L 500M` is a size, `-l 100%FREE` takes everything that is left.
+
+      **Task:** Create the volume group `vg_data` on `/dev/vdb`, and in it the logical volume `lv_web` of exactly 1 GiB. Compare the result with `vgs` and `lvs`.
+
+      ```exercise
+      description: The volume group vg_data exists
+      type: check
+      asset: server-0
+      template:
+      vgs vg_data
+      ```
+
+      ```exercise
+      description: The logical volume lv_web has 1 GiB
+      type: check
+      asset: server-0
+      template:
+      [ "$(lvs --noheadings --nosuffix --units m -o lv_size vg_data/lv_web | tr -d ' ')" = 1024.00 ]
+      ```
+
+  - title: Mount It at Boot
+    content: |
+      The logical volume appears as `/dev/vg_data/lv_web`. It needs a file system and a line in `/etc/fstab`:
+
+      ```bash
+      mkfs.xfs DEVICE
+      blkid DEVICE
+      ```
+
+      ```
+      UUID=...  /mount/point  xfs  defaults  0 0
+      ```
+
+      Let the system check the file before you rely on it. A mistake in `/etc/fstab` can keep a machine from booting:
+
+      ```bash
+      findmnt --verify
+      systemctl daemon-reload
+      mount -a
+      ```
+
+      **Task:** Create an XFS file system on `lv_web`, and mount it at `/srv/web` through `/etc/fstab`.
+
+      ```exercise
+      description: lv_web is mounted at /srv/web with XFS
+      type: check
+      asset: server-0
+      template:
+      [ "$(findmnt -no SOURCE,FSTYPE -M /srv/web | tr -s ' ')" = "/dev/mapper/vg_data-lv_web xfs" ]
+      ```
+
+      ```exercise
+      description: /etc/fstab mounts /srv/web
+      type: check
+      asset: server-0
+      path: /etc/fstab
+      template:
+      findmnt --fstab -M /srv/web
+      ```
+
+  - title: Grow the Volume
+    content: |
+      The site needs more space than `/dev/vdb` has. Add the second disk to the group:
+
+      ```bash
+      pvcreate DISK
+      vgextend GROUP DISK
+      ```
+
+      A larger logical volume does not make the file system larger by itself. `lvextend -r` does both, also while it is mounted. Note the difference between `-L 3G` (the new size) and `-L +3G` (added to the old one).
+
+      **Task:** Add `/dev/vdc` to `vg_data` and grow `lv_web` to 3 GiB together with its file system. Check with `lsblk` that it now lies on both disks, and with `df -h /srv/web` that the space is there.
+
+      ```exercise
+      description: vg_data uses both disks
+      type: check
+      asset: server-0
+      template:
+      [ "$(vgs --noheadings -o pv_count vg_data | tr -d ' ')" = 2 ]
+      ```
+
+      ```exercise
+      description: The file system at /srv/web has 3 GiB
+      type: check
+      asset: server-0
+      template:
+      mountpoint /srv/web && [ "$(df -BM --output=size /srv/web | tr -dc 0-9)" -gt 2900 ]
+      ```
+
+  - title: Survive a Reboot
+    content: |
+      A mount that works now is not yet a mount that works after a reboot.
+
+      If `/etc/fstab` is wrong, this machine does not come back, and you have to start the lab again. So check once more that both commands are silent or report success:
+
+      ```bash
+      findmnt --verify
+      mount -a
+      ```
+
+      **Task:** Run `reboot`, wait for the prompt and check `/srv/web` with `df -h /srv/web`.
+
+      ```exercise
+      description: After a reboot /srv/web is mounted again
+      type: check
+      asset: server-0
+      template:
+      ! cmp -s /proc/sys/kernel/random/boot_id /var/lib/first-boot && mountpoint /srv/web
+      ```
+
+environment:
+  duration: 60
+  assets:
+    - name: server-0
+      type: vm
+      image: centos-stream9
+      cpu: "1"
+      memory: 1536Mi
+      disk: 5Gi
+      extraDisks: [2Gi, 2Gi]
+      protocols:
+        - ssh
+        - console
+      setup: |
+        cat /proc/sys/kernel/random/boot_id > /var/lib/first-boot
