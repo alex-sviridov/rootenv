@@ -32,10 +32,10 @@ content:
 
       ```exercise
       description: The NFS services are registered on server-0
-      type: term
+      type: check
       asset: server-0
       template:
-      \d+\s+tcp\s+2049\s+nfs
+      rpcinfo -p | grep -w nfs && rpcinfo -p | grep -w mountd
       ```
 
   - title: Inspect and Fix Exports
@@ -60,10 +60,11 @@ content:
 
       ```exercise
       description: /srv/nfs is exported to server-1 with read-write access
-      type: term
+      type: check
       asset: server-0
+      path: /var/lib/nfs/etab
       template:
-      /srv/nfs\s+server-1\S*\(\S*\brw\b
+      [ -d /srv/nfs ] && grep -E '^/srv/nfs\s+server-1\S*\(rw,sync,' /var/lib/nfs/etab
       ```
 
   - title: Check Firewall Rules
@@ -87,10 +88,13 @@ content:
 
       ```exercise
       description: The firewall of server-0 allows NFS
-      type: term
+      type: check
       asset: server-0
       template:
-      \bmountd nfs rpc-bind\b
+      services=" $(firewall-cmd --list-services) "
+      for service in nfs rpc-bind mountd; do
+        case $services in *" $service "*) ;; *) exit 1 ;; esac
+      done
       ```
 
   - title: Mount and Diagnose from Client
@@ -115,10 +119,10 @@ content:
 
       ```exercise
       description: The export is mounted on server-1
-      type: term
+      type: check
       asset: server-1
       template:
-      server-0:/srv/nfs on /mnt/nfs type nfs4
+      findmnt --source server-0:/srv/nfs --mountpoint /mnt/nfs
       ```
 
   - title: Persistent Mount with /etc/fstab
